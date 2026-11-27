@@ -117,3 +117,14 @@ it('keeps the register link when the status cannot be loaded; the server still r
 
     expect(wrapper.find('[data-test="register-prompt"]').exists()).toBe(true);
 });
+
+it('lets the user reveal the password they are typing', async () => {
+    const wrapper = mountLogin();
+    const password = () => wrapper.get('#login-password');
+
+    expect(password().attributes('type')).toBe('password');
+
+    await wrapper.get('[data-test="reveal-password"]').trigger('click');
+
+    expect(password().attributes('type')).toBe('text');
+});

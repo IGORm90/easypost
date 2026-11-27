@@ -38,6 +38,8 @@
       "title": "Sign in",
       "email": "Email",
       "password": "Password",
+      "showPassword": "Show password",
+      "hidePassword": "Hide password",
       "submit": "Sign in",
       "noAccount": "No account yet?",
       "registerLink": "Create one",

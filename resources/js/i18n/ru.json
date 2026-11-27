@@ -38,6 +38,8 @@
       "title": "Вход",
       "email": "Email",
       "password": "Пароль",
+      "showPassword": "Показать пароль",
+      "hidePassword": "Скрыть пароль",
       "submit": "Войти",
       "noAccount": "Нет аккаунта?",
       "registerLink": "Зарегистрироваться",

@@ -70,3 +70,35 @@ it('renders a colour picker with a real label when asked for type="color"', () =
     expect(input.attributes('type')).toBe('color');
     expect(w.get('label').attributes('for')).toBe(input.attributes('id'));
 });
+
+// Opt-in "show password" toggle: only a password field that is handed
+// labels for it grows a button, so every other password field (register,
+// reset) renders exactly as before.
+it('renders no reveal button unless the caller opts in', () => {
+    const w = mount(Input, { props: { type: 'password', label: 'Password' } });
+
+    expect(w.find('[data-test="reveal-password"]').exists()).toBe(false);
+    expect(w.get('input').attributes('type')).toBe('password');
+});
+
+it('toggles a password field between hidden and visible, keeping the value and announcing the state', async () => {
+    const w = mount(Input, {
+        props: { type: 'password', label: 'Password', modelValue: 'hunter2', reveal: { show: 'Show password', hide: 'Hide password' } },
+    });
+    const button = w.get('[data-test="reveal-password"]');
+
+    expect(button.attributes('type')).toBe('button');
+    expect(button.attributes('aria-label')).toBe('Show password');
+    expect(button.attributes('aria-pressed')).toBe('false');
+
+    await button.trigger('click');
+
+    expect(w.get('input').attributes('type')).toBe('text');
+    expect((w.get('input').element as HTMLInputElement).value).toBe('hunter2');
+    expect(button.attributes('aria-label')).toBe('Hide password');
+    expect(button.attributes('aria-pressed')).toBe('true');
+
+    await button.trigger('click');
+
+    expect(w.get('input').attributes('type')).toBe('password');
+});

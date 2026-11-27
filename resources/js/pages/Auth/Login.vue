@@ -121,6 +121,7 @@ async function continueWithGoogle(): Promise<void> {
                     type="password"
                     autocomplete="current-password"
                     :label="t('auth.login.password')"
+                    :reveal="{ show: t('auth.login.showPassword'), hide: t('auth.login.hidePassword') }"
                     required
                 />
                 <router-link :to="{ name: 'forgot-password' }" class="self-end text-[13px] text-primary hover:underline">
