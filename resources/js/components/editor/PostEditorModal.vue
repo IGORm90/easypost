@@ -1,7 +1,6 @@
 <script setup lang="ts">
-import { computed, reactive, ref, watch } from 'vue';
+import { computed, ref, watch } from 'vue';
 import { useI18n } from 'vue-i18n';
-import { isAxiosError } from 'axios';
 import Modal from '../ui/Modal.vue';
 import Toast from '../ui/Toast.vue';
 import Button from '../ui/Button.vue';
@@ -19,10 +18,10 @@ import ShareLinkModal from '../posts/ShareLinkModal.vue';
 import CommentThread from '../posts/CommentThread.vue';
 import { useIntegrationsStore, type ProviderCapabilities, type ProviderPostSettingField } from '../../stores/integrations';
 import { useAuthStore } from '../../stores/auth';
-import { useMediaStore } from '../../stores/media';
 import { api } from '../../api/client';
 import type { CalendarTag } from '../../stores/posts';
-import type { ChannelDraft, PostGroupApi, RepeatRule, SaveType, SetDto, SignatureDto } from './types';
+import { SIGNATURE_SEPARATOR, useEditorSession, type SaveOutcome } from '../../composables/useEditorSession';
+import type { SaveType, SetDto, SignatureDto } from './types';
 
 /**
  * The post composer (Task 25): pick channels (individually or via a
@@ -53,7 +52,6 @@ const emit = defineEmits<{ close: []; saved: [] }>();
 const { t } = useI18n();
 const integrations = useIntegrationsStore();
 const auth = useAuthStore();
-const media = useMediaStore();
 
 // Same source CalendarGrid.vue's `timeZone` option and Channels'
 // TimeSlotEditor.vue already use — see zonedDateTime.ts's docblock for
@@ -61,69 +59,13 @@ const media = useMediaStore();
 // browser's own OS timezone.
 const timezone = computed(() => auth.user?.timezone ?? 'UTC');
 
-const loading = ref(false);
-const saving = ref(false);
-const networkError = ref(false);
-/**
- * True once this group is known to be un-editable via PUT — either it
- * loaded already published (state PUBLISHED, or any segment already has
- * a `published_at`), or a 409 arrived from a save attempt during this
- * session (PostGroupService::guardEditable()'s race: the group
- * published while the editor was open). Either way the composed model
- * is NOT cleared and saving is NOT disabled: `effectiveGroupId` gets
- * reset to `null` so the very next save re-targets `POST /api/posts` (a
- * new group) instead of retrying the now-locked `PUT`, so the user's
- * work still reaches the server instead of being stranded behind a dead
- * end. See Task 25 review, Finding 2.
- */
-const groupLocked = ref(false);
-/** `null` composes via POST; a group id composes via PUT — starts as `props.groupId`, but a 409 (see `groupLocked` above) resets it to `null` so the retry becomes a create. */
-const effectiveGroupId = ref<string | null>(null);
-/**
- * The save type awaiting an explicit "yes, create a second post"
- * confirmation — set only while `groupLocked` is true (see
- * `requestSave()` below). Task 25 review, Finding 3: after the 409
- * re-target (or a group that loaded already published), a single click
- * on the PRIMARY button used to silently create a second, live copy of
- * an already-published post — the locked banner explained the
- * consequence, but explaining is not a guard. Every save action now
- * routes through `requestSave()` first while locked, requiring a
- * deliberate confirm click before `executeSave()` ever runs.
- *
- * Declared here (rather than next to `requestSave()`/`executeSave()`
- * further down) because `resetForm()` reads it, and `resetForm()` runs
- * synchronously inside the `watch(() => props.open, ..., { immediate:
- * true })` below — which fires during this very setup() execution, so
- * every ref it touches must already be initialised above that point.
- */
-const pendingSaveType = ref<SaveType | null>(null);
-/**
- * True once `loadGroup()` has populated the drafts from server-loaded
- * content — set there and ONLY there, deliberately never touched by the
- * 409 re-target (`groupLocked`/`effectiveGroupId` reset to `null`).
- *
- * This is a separate flag from `effectiveGroupId` on purpose (Task 25
- * review, round 3): the signature selector's "already-loaded text may
- * carry a baked-in signature" warning is about the PROVENANCE of the
- * currently-composed text, not about which HTTP verb the next save will
- * use. `modalTitle` correctly keys off `effectiveGroupId` — but reusing
- * that same flag for the signature UI silently reopened the exact
- * double-append bug round 1 closed: after a 409 re-target,
- * `effectiveGroupId` goes back to `null`, but the composed text is
- * UNCHANGED — still the server-loaded text that may already carry a
- * signature — so the selector must keep warning about it even though
- * the modal now correctly calls itself "New post".
- */
-const loadedFromServer = ref(false);
-/**
- * Task 1.1's share link, keyed off `props.groupId` rather than
- * `effectiveGroupId`. That distinction matters: a group that loaded
- * already published resets `effectiveGroupId` to null (see its docblock)
- * — and a published post is exactly the one people most want to share.
- * `shareToken` is seeded by `loadGroup()` from PostGroupResource, which
- * has always carried the field.
- */
-const shareToken = ref<string | null>(null);
+// Catalogs: fetched and displayed here, with no rules to protect, so they
+// stay out of the session. `signatures` is handed to it because the
+// payload and the preview append the chosen one.
+const sets = ref<SetDto[]>([]);
+const signatures = ref<SignatureDto[]>([]);
+const availableTags = ref<CalendarTag[]>([]);
+
 const shareOpen = ref(false);
 
 /**
@@ -132,6 +74,38 @@ const shareOpen = ref(false);
  * ShareLinkModal below already relies on.
  */
 const tagManagerOpen = ref(false);
+
+/**
+ * Everything about the post being composed — drafts, live sync, loading
+ * an existing group, and the save/lock/confirm state machine — lives in
+ * the session. This component binds inputs to it and renders it.
+ */
+const session = useEditorSession({ groupId: () => props.groupId, signatures });
+const {
+    loading,
+    saving,
+    networkError,
+    generalErrors,
+    channelErrors,
+    selectedChannelIds,
+    channelDrafts,
+    activeChannelId,
+    commonContent,
+    selectedTags,
+    publishDate,
+    repeat,
+    shareToken,
+    loadedFromServer,
+    pendingSaveType,
+    locked,
+    isEditing,
+    setChannels,
+    setCommonContent,
+    updateSegments,
+    setSettings,
+    signatureFor,
+    previewSegments,
+} = session;
 
 /**
  * A tag created from here is almost always meant for the post being
@@ -144,23 +118,13 @@ function onTagCreated(tag: CalendarTag): void {
     }
 }
 
+/**
+ * Task 1.1's share link, keyed off `props.groupId` rather than the
+ * session's `isEditing`: a group that loaded already published stops
+ * being "edited" — and a published post is exactly the one people most
+ * want to share.
+ */
 const canShare = computed(() => props.groupId !== null && loadedFromServer.value);
-const generalErrors = ref<string[]>([]);
-const channelErrors = reactive<Record<string, Record<number, string[]>>>({});
-
-const sets = ref<SetDto[]>([]);
-const signatures = ref<SignatureDto[]>([]);
-const availableTags = ref<CalendarTag[]>([]);
-
-const selectedChannelIds = ref<string[]>([]);
-const channelDrafts = reactive<Record<string, ChannelDraft>>({});
-const activeChannelId = ref<string | null>(null);
-const commonContent = ref('');
-const selectedTags = ref<string[]>([]);
-const publishDate = ref<string | null>(null);
-// Block 4. `unit: null` is "does not repeat" — the same single flag the
-// API uses, so nothing here has to reconcile two representations.
-const repeat = ref<RepeatRule>({ unit: null, interval: 1, until: null });
 
 function providerCapabilities(identifier: string): ProviderCapabilities | undefined {
     return integrations.providers.find((provider) => provider.identifier === identifier)?.capabilities;
@@ -200,27 +164,6 @@ const activePostSettings = computed<ProviderPostSettingField[]>(() => {
     return provider?.post_settings ?? [];
 });
 
-/**
- * Writes the edited per-post settings back into this channel's draft.
- * Replaces the map wholesale rather than merging key by key:
- * PostSettingsFields already carries through the keys it does not own, so
- * merging again here would resurrect a value the customer just cleared.
- */
-function onPostSettingsUpdate(channelId: string, settings: Record<string, unknown>): void {
-    const draft = channelDrafts[channelId];
-
-    if (draft) {
-        draft.settings = settings;
-    }
-}
-
-const SIGNATURE_SEPARATOR = '\n\n';
-
-function signatureFor(channelId: string): SignatureDto | undefined {
-    const signatureId = channelDrafts[channelId]?.signatureId;
-    return signatureId ? signatures.value.find((signature) => signature.id === signatureId) : undefined;
-}
-
 function signatureLength(channelId: string): number {
     const signature = signatureFor(channelId);
     return signature ? [...SIGNATURE_SEPARATOR, ...signature.content].length : 0;
@@ -228,22 +171,12 @@ function signatureLength(channelId: string): number {
 
 /**
  * The active channel's thread as it will actually be PUBLISHED, for
- * `PreviewPane` (Task 26): mirrors `buildPayload()`'s own signature-append
- * step (last segment only) rather than showing the raw, signature-less
- * draft — a preview that hid the signature would misrepresent what the
- * user is about to send.
+ * `PreviewPane` (Task 26): the session's own `previewSegments()`, so the
+ * preview and the payload can never disagree about the signature.
  */
-const activePreviewSegments = computed(() => {
-    if (!activeChannelId.value || !activeDraft.value) {
-        return [];
-    }
-
-    const signature = signatureFor(activeChannelId.value);
-
-    return activeDraft.value.segments.map((segment, index, all) => ({
-        content: signature && index === all.length - 1 ? `${segment.content}${SIGNATURE_SEPARATOR}${signature.content}` : segment.content,
-    }));
-});
+const activePreviewSegments = computed(() =>
+    activeChannelId.value ? previewSegments(activeChannelId.value).map((segment) => ({ content: segment.content })) : [],
+);
 
 /**
  * Drives the "!" tab badge: a channel is in error if the server already
@@ -295,73 +228,8 @@ const commonField = ref<HTMLTextAreaElement | null>(null);
 const { insertAtCaret: insertIntoCommon } = useCaretInsertion(
     commonField,
     () => commonContent.value,
-    (value) => onCommonContentInput(value),
+    (value) => setCommonContent(value),
 );
-
-function onCommonContentInput(value: string): void {
-    commonContent.value = value;
-
-    for (const id of selectedChannelIds.value) {
-        const draft = channelDrafts[id];
-        if (draft && !draft.dirty) {
-            draft.segments = [{ content: value, media_ids: draft.segments[0]?.media_ids ?? [] }];
-        }
-    }
-}
-
-/**
- * Only a genuine TEXT edit (typing, or adding/removing a thread
- * segment) marks a channel as diverged from the shared `commonContent`
- * field — never a media-only change. Task 29 review, finding 5:
- * previously this set `dirty = true` on ANY `update:modelValue` from
- * ThreadEditor, including one produced purely by attaching/removing
- * media through MediaPicker (media_ids changed, content untouched).
- * That silently froze `onCommonContentInput()`'s live mirroring for
- * that one channel — select two channels, type "Hello", attach an
- * image to channel A, keep typing "Hello world": B kept syncing and
- * would publish "Hello world", A silently stopped syncing right when
- * media was attached and would still publish "Hello", with nothing on
- * screen indicating the two had diverged. `dirty` is only ever set to
- * `true` here, never back to `false` — once genuinely edited, a
- * channel stays independent even if a later update happens to be
- * media-only again.
- */
-function contentChanged(previous: ChannelDraft['segments'], next: ChannelDraft['segments']): boolean {
-    return previous.length !== next.length || next.some((segment, index) => segment.content !== previous[index]?.content);
-}
-
-function onSegmentsUpdate(channelId: string, segments: ChannelDraft['segments']): void {
-    const draft = channelDrafts[channelId];
-    if (!draft) {
-        return;
-    }
-
-    if (contentChanged(draft.segments, segments)) {
-        draft.dirty = true;
-    }
-
-    draft.segments = segments;
-}
-
-function newDraft(): ChannelDraft {
-    return { segments: [{ content: commonContent.value, media_ids: [] }], signatureId: null, settings: {}, dirty: false };
-}
-
-watch(selectedChannelIds, (ids) => {
-    for (const id of ids) {
-        channelDrafts[id] ??= newDraft();
-    }
-
-    for (const id of Object.keys(channelDrafts)) {
-        if (!ids.includes(id)) {
-            delete channelDrafts[id];
-        }
-    }
-
-    if (!activeChannelId.value || !ids.includes(activeChannelId.value)) {
-        activeChannelId.value = ids[0] ?? null;
-    }
-});
 
 async function fetchSets(): Promise<void> {
     const { data } = await api.get<SetDto[]>('/sets');
@@ -402,113 +270,10 @@ async function fetchTags(): Promise<void> {
     availableTags.value = data;
 }
 
-/**
- * Clears every field of the composed model. Called unconditionally at
- * the top of `init()` — see Task 25 review, Finding 1: previously this
- * only ran for a brand-new post (`groupId === null`), so `commonContent`
- * (and, transitively, any undirtied channel's root segment — see
- * `newDraft()`) survived a save/close and leaked into the NEXT group
- * this modal was opened against, silently seeding it with a different
- * post's text.
- */
-function resetForm(): void {
-    selectedChannelIds.value = [];
-    for (const key of Object.keys(channelDrafts)) {
-        delete channelDrafts[key];
-    }
-    activeChannelId.value = null;
-    commonContent.value = '';
-    selectedTags.value = [];
-    publishDate.value = null;
-    repeat.value = { unit: null, interval: 1, until: null };
-    groupLocked.value = false;
-    pendingSaveType.value = null;
-    loadedFromServer.value = false;
-    shareToken.value = null;
-    shareOpen.value = false;
-}
-
-/**
- * Loads an existing group for editing. Every channel comes back marked
- * `dirty` immediately — its content already diverges by definition (it
- * is real, previously-saved text), so it must never be silently
- * overwritten by the (empty, at load time) shared `commonContent` field.
- * `signatureId` always starts unset: the API has nowhere to record
- * which signature (if any) produced the stored text, so re-selecting one
- * here appends fresh rather than guessing at, or doubling, what is
- * already baked into `content` (see PostGroupApi's docblock, and
- * `loadedFromServer`/the signature `<select>`'s relabelled default in
- * the template, for how the UI now makes that an explicit choice rather
- * than implying "none applied").
- */
-async function loadGroup(id: string): Promise<void> {
-    const { data } = await api.get<PostGroupApi>(`/posts/${id}`);
-
-    loadedFromServer.value = true;
-    shareToken.value = data.share_token;
-    selectedTags.value = [...data.tags];
-    publishDate.value = data.publish_date;
-    repeat.value = {
-        unit: data.repeat_unit,
-        interval: data.repeat_interval ?? 1,
-        until: data.repeat_until,
-    };
-
-    const alreadyPublished = data.state === 'PUBLISHED' || data.posts.some((post) => post.value.some((segment) => segment.published_at !== null));
-    if (alreadyPublished) {
-        // Loaded already un-editable: skip straight to "save = create a
-        // new group" rather than waiting for PUT to 409 first — same
-        // end state `save()`'s 409 branch reaches, just without the
-        // wasted round trip. See `groupLocked`'s docblock.
-        groupLocked.value = true;
-        effectiveGroupId.value = null;
-    }
-
-    selectedChannelIds.value = data.posts.map((post) => post.integration_id);
-
-    // Seeds the media store from what's already attached, so
-    // ThreadEditor.vue's thumbnails and MediaPicker's "already
-    // selected" highlighting resolve immediately — without this, media
-    // this session's picker has never itself fetched a page containing
-    // would show as a bare, unresolved id. See MediaItem[] `media` on
-    // PostGroupApi's docblock.
-    media.hydrate(data.posts.flatMap((post) => post.value.flatMap((segment) => segment.media ?? [])));
-
-    for (const post of data.posts) {
-        channelDrafts[post.integration_id] = {
-            segments: post.value.map((segment) => ({ content: segment.content, media_ids: segment.media_ids ?? [] })),
-            signatureId: null,
-            settings: post.settings ?? {},
-            dirty: true,
-        };
-    }
-
-    activeChannelId.value = selectedChannelIds.value[0] ?? null;
-}
-
 async function init(): Promise<void> {
-    loading.value = true;
-    networkError.value = false;
-    generalErrors.value = [];
-    for (const key of Object.keys(channelErrors)) {
-        delete channelErrors[key];
-    }
+    shareOpen.value = false;
 
-    // Unconditional — see resetForm()'s docblock (Finding 1).
-    resetForm();
-    effectiveGroupId.value = props.groupId;
-
-    try {
-        await Promise.all([integrations.fetch(), integrations.fetchProviders(), fetchSets(), fetchSignatures(), fetchTags()]);
-
-        if (props.groupId) {
-            await loadGroup(props.groupId);
-        }
-    } catch {
-        networkError.value = true;
-    } finally {
-        loading.value = false;
-    }
+    await session.open(() => Promise.all([integrations.fetch(), integrations.fetchProviders(), fetchSets(), fetchSignatures(), fetchTags()]));
 }
 
 watch(
@@ -521,160 +286,36 @@ watch(
     { immediate: true },
 );
 
-function buildPayload(type: SaveType): Record<string, unknown> {
-    return {
-        type,
-        publish_date: type === 'now' ? null : publishDate.value,
-        // Sent on every save, nulls included: PUT is a full replace, so
-        // omitting them would be indistinguishable from "leave the rule
-        // alone" — and clearing the unit is exactly how a user stops a
-        // series (there is no separate endpoint for that).
-        repeat_unit: repeat.value.unit,
-        repeat_interval: repeat.value.unit ? repeat.value.interval : null,
-        repeat_until: repeat.value.unit ? repeat.value.until : null,
-        tags: selectedTags.value,
-        // `.filter(Boolean)`: a selected id with no draft yet (e.g. the
-        // `selectedChannelIds` watcher hasn't run for it — should not
-        // normally happen, but nothing here should crash outside the
-        // try/catch in save() if it ever does) is skipped rather than
-        // dereferenced. See Task 25 review, Minor 2.
-        posts: selectedChannelIds.value
-            .filter((id) => Boolean(channelDrafts[id]))
-            .map((id) => {
-                const draft = channelDrafts[id];
-                const signature = signatureFor(id);
-
-                const value = draft.segments.map((segment, index, all) => ({
-                    content: signature && index === all.length - 1 ? `${segment.content}${SIGNATURE_SEPARATOR}${signature.content}` : segment.content,
-                    media_ids: segment.media_ids,
-                }));
-
-                return { integration_id: id, settings: draft.settings, value };
-            }),
-    };
-}
-
-/**
- * Maps Task 19's `errors` map (paths like `posts.0.value.0.content`)
- * back onto the channel/segment they came from, using
- * `selectedChannelIds`'s order — the exact order `buildPayload()` just
- * sent `posts[]` in, so index 0 there is index 0 here too. Anything
- * that doesn't fit that shape (a top-level `publish_date`/`tags` error,
- * or a `posts.N...` index that no longer maps to a selected channel)
- * falls into `generalErrors` instead of being silently dropped.
- */
-function applyServerErrors(errors: Record<string, string[]>): void {
-    const segmentPattern = /^posts\.(\d+)\.value\.(\d+)(?:\.(content|media_ids))?$/;
-
-    for (const [path, messages] of Object.entries(errors)) {
-        const match = path.match(segmentPattern);
-
-        if (match) {
-            const channelId = selectedChannelIds.value[Number(match[1])];
-            const segmentIndex = Number(match[2]);
-
-            if (channelId) {
-                channelErrors[channelId] ??= {};
-                channelErrors[channelId][segmentIndex] = [...(channelErrors[channelId][segmentIndex] ?? []), ...messages];
-                continue;
-            }
-        }
-
-        generalErrors.value.push(...messages);
-    }
-}
-
-// Saving is only ever blocked by "nothing to save" — a 409/already-
-// published group (`groupLocked`) no longer disables it, see
-// `groupLocked`'s docblock (Finding 2): the save actions stay live so
-// the composed text can still reach the server, just as a new group.
+// Saving is only ever blocked by "nothing to save" — a locked group no
+// longer disables it (Finding 2): the save actions stay live so the
+// composed text can still reach the server, just as a new group.
 const saveDisabled = computed(() => selectedChannelIds.value.length === 0);
 
-const scheduleNotice = computed(() => (groupLocked.value ? t('editor.lockedRetry') : null));
+const scheduleNotice = computed(() => (locked.value ? t('editor.lockedRetry') : null));
 
-function requestSave(type: SaveType): void {
-    if (saveDisabled.value) {
-        return;
-    }
-
-    if (groupLocked.value) {
-        pendingSaveType.value = type;
-
-        return;
-    }
-
-    void executeSave(type);
-}
-
-function confirmPendingSave(): void {
-    if (!pendingSaveType.value) {
-        return;
-    }
-
-    const type = pendingSaveType.value;
-    pendingSaveType.value = null;
-    void executeSave(type);
-}
-
-function cancelPendingSave(): void {
-    pendingSaveType.value = null;
-}
-
-async function executeSave(type: SaveType): Promise<void> {
-    saving.value = true;
-    networkError.value = false;
-    generalErrors.value = [];
-    for (const key of Object.keys(channelErrors)) {
-        delete channelErrors[key];
-    }
-
-    const payload = buildPayload(type);
-
-    try {
-        if (effectiveGroupId.value) {
-            await api.put(`/posts/${effectiveGroupId.value}`, payload);
-        } else {
-            await api.post('/posts', payload);
-        }
-
+/** `saved` is the only outcome that ends the session; every other one is already on screen via the session's state. */
+function onOutcome(outcome: SaveOutcome): void {
+    if (outcome === 'saved') {
         emit('saved');
         emit('close');
-    } catch (error) {
-        if (isAxiosError(error)) {
-            if (error.response?.status === 409) {
-                // The group published (or started publishing) while this
-                // editor was open — PostGroupService::guardEditable()'s
-                // race. The user's text is untouched: nothing above this
-                // catch block mutates any draft. Re-targeting the next
-                // save as a create (rather than leaving it disabled) is
-                // what actually gets the user's work saved — see
-                // `groupLocked`'s docblock. The NEXT save attempt now
-                // goes through `requestSave()`'s confirmation gate,
-                // since `groupLocked` is now true.
-                groupLocked.value = true;
-                effectiveGroupId.value = null;
-            } else if (error.response?.status === 422) {
-                applyServerErrors(error.response.data?.errors ?? {});
-            } else {
-                networkError.value = true;
-            }
-        } else {
-            networkError.value = true;
-        }
-    } finally {
-        saving.value = false;
     }
 }
 
-// Keyed off `effectiveGroupId`, not `props.groupId`: after a 409
+async function requestSave(type: SaveType): Promise<void> {
+    onOutcome(await session.save(type));
+}
+
+async function confirmPendingSave(): Promise<void> {
+    onOutcome(await session.confirm());
+}
+
+// Keyed off the session's `isEditing`, not `props.groupId`: after a 409
 // re-target (or a group that loaded already published) the next save
 // creates a NEW group, so the header must stop claiming this is still
-// "editing" the original the moment that becomes true, not just at the
-// initial load. Task 25 review, round 2 cosmetic finding. Note this is
-// deliberately a DIFFERENT flag from `loadedFromServer` (used by the
-// signature selector below) — see that ref's docblock for why the two
-// must not be conflated.
-const modalTitle = computed(() => (effectiveGroupId.value ? t('editor.titleEdit') : t('editor.titleNew')));
+// "editing" the original the moment that becomes true. Task 25 review,
+// round 2 cosmetic finding. Deliberately a DIFFERENT flag from
+// `loadedFromServer` (used by the signature selector) — see the session.
+const modalTitle = computed(() => (isEditing.value ? t('editor.titleEdit') : t('editor.titleNew')));
 
 </script>
 
@@ -697,10 +338,11 @@ const modalTitle = computed(() => (effectiveGroupId.value ? t('editor.titleEdit'
             <div class="grid min-h-0 flex-1 grid-cols-1 overflow-y-auto lg:grid-cols-[264px_minmax(0,1fr)_minmax(320px,400px)] lg:overflow-hidden">
                 <aside data-test="editor-channels" class="flex flex-col gap-3 border-b border-border bg-surface p-5 lg:overflow-y-auto lg:border-b-0 lg:border-r">
                     <ChannelPicker
-                        v-model="selectedChannelIds"
+                        :model-value="selectedChannelIds"
                         :integrations="integrations.list"
                         :providers="integrations.providers"
                         :sets="sets"
+                        @update:model-value="setChannels"
                         @save-set="saveSet"
                     />
                 </aside>
@@ -711,7 +353,7 @@ const modalTitle = computed(() => (effectiveGroupId.value ? t('editor.titleEdit'
                          avatars, and --warning here would be the third unrelated
                          meaning that colour carried on one screen. It is reserved
                          for the plan-limit toast. -->
-                    <Toast v-if="groupLocked" variant="muted">{{ t('editor.locked') }}</Toast>
+                    <Toast v-if="locked" variant="muted">{{ t('editor.locked') }}</Toast>
                     <Toast v-if="networkError" variant="danger" @dismiss="networkError = false">{{ t('editor.networkError') }}</Toast>
                     <Toast v-if="generalErrors.length" variant="danger" @dismiss="generalErrors = []">
                         <p v-for="(message, index) in generalErrors" :key="index">{{ message }}</p>
@@ -735,7 +377,7 @@ const modalTitle = computed(() => (effectiveGroupId.value ? t('editor.titleEdit'
                             :placeholder="t('editor.commonContentPlaceholder')"
                             rows="6"
                             class="block w-full resize-y rounded-b-lg border-0 bg-surface px-4 py-3 text-[15px] leading-relaxed text-text placeholder:text-muted focus:outline-none focus:ring-0"
-                            @input="onCommonContentInput(($event.target as HTMLTextAreaElement).value)"
+                            @input="setCommonContent(($event.target as HTMLTextAreaElement).value)"
                         />
                     </div>
 
@@ -801,7 +443,7 @@ const modalTitle = computed(() => (effectiveGroupId.value ? t('editor.titleEdit'
                                 :fields="activePostSettings"
                                 :integration-id="activeChannelId"
                                 :model-value="activeDraft.settings"
-                                @update:model-value="onPostSettingsUpdate(activeChannelId as string, $event)"
+                                @update:model-value="setSettings(activeChannelId as string, $event)"
                             />
 
                             <ThreadEditor
@@ -810,7 +452,7 @@ const modalTitle = computed(() => (effectiveGroupId.value ? t('editor.titleEdit'
                                 :signature-length="signatureLength(activeChannelId)"
                                 :label="integrationName(activeChannelId)"
                                 :errors="channelErrors[activeChannelId] ?? {}"
-                                @update:model-value="onSegmentsUpdate(activeChannelId as string, $event)"
+                                @update:model-value="updateSegments(activeChannelId as string, $event)"
                             />
 
                         </div>
@@ -844,7 +486,7 @@ const modalTitle = computed(() => (effectiveGroupId.value ? t('editor.titleEdit'
                     <CommentThread v-if="props.groupId" :group-id="props.groupId" />
 
                     <!--
-                        Task 25 review, Finding 3: saving while `groupLocked` is
+                        Task 25 review, Finding 3: saving while the session is `locked`
                         true would silently create a second, live copy of an
                         already-published post. requestSave() routes here
                         instead of saving directly whenever that's the case —
@@ -866,7 +508,7 @@ const modalTitle = computed(() => (effectiveGroupId.value ? t('editor.titleEdit'
                             <Button variant="primary" type="button" @click="confirmPendingSave">
                                 {{ t('editor.confirmNewPostYes') }}
                             </Button>
-                            <Button variant="ghost" type="button" @click="cancelPendingSave">{{ t('ui.cancel') }}</Button>
+                            <Button variant="ghost" type="button" @click="session.cancel">{{ t('ui.cancel') }}</Button>
                         </div>
                     </Toast>
 
