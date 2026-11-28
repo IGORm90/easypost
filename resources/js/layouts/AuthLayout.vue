@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { useI18n } from 'vue-i18n';
 import ThemeToggle from '../components/ui/ThemeToggle.vue';
+import LanguageSwitcher from '../components/LanguageSwitcher.vue';
 
 const { t } = useI18n();
 
@@ -45,7 +46,8 @@ const LANES = [
         </section>
 
         <main class="relative flex flex-1 flex-col items-center justify-center px-4 py-12">
-            <div class="absolute right-4 top-4">
+            <div class="absolute right-4 top-4 flex items-center gap-2">
+                <LanguageSwitcher />
                 <ThemeToggle />
             </div>
             <div class="w-full max-w-sm">

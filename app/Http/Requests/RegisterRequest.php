@@ -2,14 +2,16 @@
 
 namespace App\Http\Requests;
 
+use App\Http\Middleware\SetLocale;
 use Illuminate\Foundation\Http\FormRequest;
 use Illuminate\Support\Str;
+use Illuminate\Validation\Rule;
 use Illuminate\Validation\Rules\Password;
 
 /**
  * Validates POST /api/auth/register.
  *
- * Only {name, email, password} are ever read via `validated()`, so a caller
+ * Only {name, email, password, locale} are ever read via `validated()`, so a caller
  * that also posts `is_superadmin`, `api_key`, `email_verified_at` or any
  * other column has those fields silently dropped — mass-assignment
  * protection against privilege escalation at registration.
@@ -49,6 +51,11 @@ class RegisterRequest extends FormRequest
             'name' => ['required', 'string', 'max:255'],
             'email' => ['required', 'string', 'email', 'max:255', 'unique:users,email'],
             'password' => ['required', 'string', Password::min(8)],
+            // The language the visitor was looking at when they registered
+            // (the SPA's guest choice or browser guess). Optional: absent, the
+            // column keeps its default. Without it, a Russian-speaking visitor
+            // landed on an English interface after their first login.
+            'locale' => ['sometimes', 'string', Rule::in(SetLocale::SUPPORTED)],
         ];
     }
 }

@@ -3,6 +3,8 @@ import { createPinia, setActivePinia } from 'pinia';
 import Profile from '../Profile.vue';
 import PlanUsagePanel from '../../../components/billing/PlanUsagePanel.vue';
 import { useAuthStore } from '../../../stores/auth';
+import { api } from '../../../api/client';
+import { i18n, setLocale } from '../../../i18n';
 
 vi.mock('../../../api/client', () => ({
     api: { get: vi.fn(() => Promise.resolve({ data: null })), put: vi.fn(), post: vi.fn() },
@@ -36,4 +38,24 @@ it('greets the user with their initials and email above the form', async () => {
 
     expect(w.get('[data-test="profile-personal"]').text()).toContain('IM');
     expect(w.get('[data-test="profile-personal"]').text()).toContain('igor@example.test');
+});
+
+it('lists the interface languages under their own names', async () => {
+    const w = await mountPage();
+
+    expect(w.get('#profile-locale').findAll('option').map((option) => option.text())).toEqual(['Русский', 'English']);
+});
+
+it('applies the saved language to the screen and remembers it on this device', async () => {
+    localStorage.clear();
+    setLocale('en');
+    const w = await mountPage();
+    vi.mocked(api.put).mockResolvedValue({ data: { user: { ...useAuthStore().user, locale: 'ru' } } });
+
+    await w.get('#profile-locale').setValue('ru');
+    await w.get('form').trigger('submit');
+    await flushPromises();
+
+    expect(i18n.global.locale.value).toBe('ru');
+    expect(localStorage.getItem('easypost.locale')).toBe('ru');
 });

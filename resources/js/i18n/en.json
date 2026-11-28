@@ -4,6 +4,8 @@
   },
   "nav": {
     "toggleTheme": "Toggle theme",
+    "language": "Interface language",
+    "languageSaveFailed": "Could not save the language. Please try again.",
     "menu": "Menu",
     "channels": "Channels",
     "media": "Media",

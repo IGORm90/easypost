@@ -3,6 +3,7 @@ import { computed } from 'vue';
 import { useI18n } from 'vue-i18n';
 import { useAuthStore } from '../../stores/auth';
 import { appUrl } from '../../utils/appOrigin';
+import LanguageSwitcher from '../../components/LanguageSwitcher.vue';
 
 /**
  * The public landing page at `/` — design variant A («Кобальт —
@@ -24,7 +25,7 @@ import { appUrl } from '../../utils/appOrigin';
  * hero button is the single primary element in the first viewport, and
  * the closing call to action is the only other one, a full scroll away.
  */
-const { t } = useI18n();
+const { t, locale } = useI18n();
 const auth = useAuthStore();
 
 const signedIn = computed(() => auth.user !== null);
@@ -37,7 +38,11 @@ const signedIn = computed(() => auth.user !== null);
 // the same host that answers /api/auth/me for `signedIn`), and '' otherwise, so
 // the links point straight at the app instead of taking Caddy's redirect hop.
 const appOrigin = appUrl();
-const ctaHref = computed(() => `${appOrigin}${signedIn.value ? '/calendar' : '/register'}`);
+// Every link that leaves this page carries the language chosen here: this host
+// and the app host do not share localStorage, so the query string is the only
+// way the app can learn it (see i18n's readLinkedLocale).
+const toApp = (path: string) => `${appOrigin}${path}?lang=${locale.value}`;
+const ctaHref = computed(() => toApp(signedIn.value ? '/calendar' : '/register'));
 const year = new Date().getFullYear();
 
 const SECTIONS = ['features', 'how', 'statuses', 'teams'] as const;
@@ -164,14 +169,15 @@ const PRIMARY_LINK =
                     </a>
                 </nav>
                 <div class="flex items-center gap-2">
+                    <LanguageSwitcher :persist="false" />
                     <template v-if="signedIn">
-                        <a :href="`${appOrigin}/calendar`" class="rounded-xl border border-border-strong bg-surface px-4 py-[11px] text-sm font-semibold text-text hover:bg-surface-2">
+                        <a :href="toApp('/calendar')" class="rounded-xl border border-border-strong bg-surface px-4 py-[11px] text-sm font-semibold text-text hover:bg-surface-2">
                             {{ t('landing.nav.openApp') }}
                         </a>
                     </template>
                     <template v-else>
-                        <a :href="`${appOrigin}/login`" class="px-3.5 py-3 text-sm font-medium text-muted hover:text-text">{{ t('landing.nav.login') }}</a>
-                        <a :href="`${appOrigin}/register`" class="rounded-xl border border-border-strong bg-surface px-4 py-[11px] text-sm font-semibold text-text hover:bg-surface-2">
+                        <a :href="toApp('/login')" class="px-3.5 py-3 text-sm font-medium text-muted hover:text-text">{{ t('landing.nav.login') }}</a>
+                        <a :href="toApp('/register')" class="rounded-xl border border-border-strong bg-surface px-4 py-[11px] text-sm font-semibold text-text hover:bg-surface-2">
                             {{ t('landing.nav.signup') }}
                         </a>
                     </template>

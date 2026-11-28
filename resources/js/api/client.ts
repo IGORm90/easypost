@@ -24,6 +24,12 @@ api.interceptors.request.use(async (config) => {
         }
     }
 
+    // The server's SetLocale middleware reads this, so validation messages
+    // and other server-built text match the language on screen, not the one
+    // the browser happens to advertise (a guest who picked Russian on an
+    // English browser would otherwise get English errors under Russian forms).
+    config.headers['Accept-Language'] = i18n.global.locale.value;
+
     const org = localStorage.getItem('organization_id');
     if (org) {
         config.headers['X-Organization'] = org;

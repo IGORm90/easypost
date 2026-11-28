@@ -9,7 +9,7 @@ import Button from '../../components/ui/Button.vue';
 import { api } from '../../api/client';
 import { useRegistration } from '../../composables/useRegistration';
 
-const { t } = useI18n();
+const { t, locale } = useI18n();
 const router = useRouter();
 const registration = useRegistration();
 
@@ -25,7 +25,7 @@ async function submit(): Promise<void> {
     loading.value = true;
 
     try {
-        await api.post('/auth/register', form);
+        await api.post('/auth/register', { ...form, locale: locale.value });
         done.value = true;
     } catch (e) {
         if (isAxiosError(e) && e.response?.status === 422) {

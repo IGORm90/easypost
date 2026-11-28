@@ -3,6 +3,7 @@ import { createPinia, setActivePinia } from 'pinia';
 import { nextTick, reactive } from 'vue';
 import AppLayout from '../AppLayout.vue';
 import { useAuthStore } from '../../stores/auth';
+import LanguageSwitcher from '../../components/LanguageSwitcher.vue';
 
 const route = reactive<{ name: string; meta: { navSection?: string } }>({ name: 'home', meta: {} });
 
@@ -33,6 +34,7 @@ function mountLayout({ superadmin = false } = {}) {
                 RouterLink: { props: ['to'], template: '<a :data-route="to.name"><slot /></a>' },
                 OrganizationSwitcher: true,
                 ThemeToggle: true,
+                LanguageSwitcher: true,
                 LimitToast: true,
                 ImpersonationBanner: true,
             },
@@ -272,4 +274,10 @@ it('shows no monitoring entry, heading or link to anyone who is not a platform a
     }
     expect(w.html()).not.toContain('/horizon');
     expect(w.html()).not.toContain('/log-viewer');
+});
+
+it('offers the language switcher in both the desktop sidebar and the phone drawer', () => {
+    const wrapper = mountLayout();
+
+    expect(wrapper.findAllComponents(LanguageSwitcher)).toHaveLength(2);
 });

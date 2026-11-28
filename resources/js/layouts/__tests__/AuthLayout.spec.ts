@@ -1,6 +1,7 @@
 import { mount } from '@vue/test-utils';
 import AuthLayout from '../AuthLayout.vue';
 import { i18n } from '../../i18n';
+import LanguageSwitcher from '../../components/LanguageSwitcher.vue';
 
 /**
  * «Кобальт» gives the signed-out screens a split layout: the product's
@@ -13,7 +14,7 @@ function mountLayout() {
 
     return mount(AuthLayout, {
         slots: { default: '<form data-test="form" />' },
-        global: { plugins: [i18n], stubs: { ThemeToggle: true } },
+        global: { plugins: [i18n], stubs: { ThemeToggle: true, LanguageSwitcher: true } },
     });
 }
 
@@ -26,4 +27,8 @@ it('pitches the product on the navigation surface, beside the form on wide scree
 
     expect(panel.classes()).toEqual(expect.arrayContaining(['bg-nav', 'hidden', 'lg:flex']));
     expect(panel.text()).toContain(i18n.global.t('auth.brand.title'));
+});
+
+it('lets a signed-out visitor change the interface language from the main landmark', () => {
+    expect(mountLayout().find('main').findComponent(LanguageSwitcher).exists()).toBe(true);
 });

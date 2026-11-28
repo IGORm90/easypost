@@ -8,8 +8,9 @@ import Button from '../../components/ui/Button.vue';
 import PlanUsagePanel from '../../components/billing/PlanUsagePanel.vue';
 import { api } from '../../api/client';
 import { useAuthStore } from '../../stores/auth';
+import { LOCALE_NAMES, SUPPORTED_LOCALES, applyUserLocale } from '../../i18n';
 
-const { t, availableLocales, locale } = useI18n();
+const { t } = useI18n();
 const auth = useAuthStore();
 
 const form = reactive({ name: '', timezone: 'UTC', locale: 'en', email_notifications: true });
@@ -57,7 +58,7 @@ async function submit(): Promise<void> {
     try {
         const { data } = await api.put('/profile', { ...form });
         auth.user = data.user;
-        locale.value = data.user.locale;
+        applyUserLocale(data.user.locale);
         saved.value = true;
     } catch (e) {
         if (isAxiosError(e) && e.response?.status === 422) {
@@ -147,7 +148,7 @@ async function copyApiKey(): Promise<void> {
                                     v-model="form.locale"
                                     class="rounded-xl border border-border-strong bg-surface px-3 py-2.5 text-sm text-text focus:outline-none focus:ring-2 focus:ring-primary"
                                 >
-                                    <option v-for="l in availableLocales" :key="l" :value="l">{{ l }}</option>
+                                    <option v-for="l in SUPPORTED_LOCALES" :key="l" :value="l">{{ LOCALE_NAMES[l] }}</option>
                                 </select>
                                 <p v-if="errors.locale?.[0]" class="text-xs text-danger">{{ errors.locale[0] }}</p>
                             </div>

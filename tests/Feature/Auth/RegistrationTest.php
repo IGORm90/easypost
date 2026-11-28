@@ -34,6 +34,23 @@ it('gives a freshly registered user a non-null locale, timezone and email_notifi
         ->assertJsonPath('user.email_notifications', true);
 });
 
+it('stores the interface language the visitor registered in', function () {
+    $res = $this->postJson('/api/auth/register', [
+        'name' => 'Ann', 'email' => 'ann@example.com', 'password' => 'secret1234', 'locale' => 'ru',
+    ])->assertCreated();
+
+    $res->assertJsonPath('user.locale', 'ru');
+    expect(User::firstWhere('email', 'ann@example.com')->locale)->toBe('ru');
+});
+
+it('rejects a registration locale the app has no messages for', function () {
+    $this->postJson('/api/auth/register', [
+        'name' => 'Ann', 'email' => 'ann@example.com', 'password' => 'secret1234', 'locale' => 'de',
+    ])->assertStatus(422)->assertJsonValidationErrors('locale');
+
+    expect(User::firstWhere('email', 'ann@example.com'))->toBeNull();
+});
+
 it('lets a freshly registered user log in with the password they registered with', function () {
     // Guards against the register/login suites passing independently while
     // registration is actually broken end-to-end — e.g. if the `hashed`

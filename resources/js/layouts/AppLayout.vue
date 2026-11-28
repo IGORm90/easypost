@@ -3,6 +3,7 @@ import { computed, ref } from 'vue';
 import { useI18n } from 'vue-i18n';
 import { useRoute } from 'vue-router';
 import ThemeToggle from '../components/ui/ThemeToggle.vue';
+import LanguageSwitcher from '../components/LanguageSwitcher.vue';
 import OrganizationSwitcher from '../components/OrganizationSwitcher.vue';
 import LimitToast from '../components/ui/LimitToast.vue';
 import ImpersonationBanner from '../components/admin/ImpersonationBanner.vue';
@@ -136,7 +137,10 @@ const initials = computed(() =>
                     </router-link>
                     <MonitoringLinks :link-class="NAV_LINK_CLASS" />
                 </div>
-                <div v-if="auth.user" class="mt-auto flex items-center gap-2.5 border-t border-nav-border px-2.5 pt-3">
+                <div class="mt-auto px-2.5 pb-3">
+                    <LanguageSwitcher tone="nav" />
+                </div>
+                <div v-if="auth.user" class="flex items-center gap-2.5 border-t border-nav-border px-2.5 pt-3">
                     <span class="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-primary text-xs font-semibold text-on-primary" aria-hidden="true">{{ initials }}</span>
                     <span data-test="current-user" class="flex min-w-0 flex-1 flex-col">
                         <span class="truncate text-[13px] text-on-nav">{{ auth.user.name }}</span>
@@ -222,6 +226,9 @@ const initials = computed(() =>
                             {{ t(item.label) }}
                         </router-link>
                         <MonitoringLinks :link-class="NAV_LINK_CLASS" />
+                    </div>
+                    <div class="mt-3 px-2.5">
+                        <LanguageSwitcher tone="nav" />
                     </div>
                     <div v-if="auth.user" class="mt-3 flex items-center gap-2.5 border-t border-nav-border px-2.5 pt-3">
                     <span class="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-primary text-xs font-semibold text-on-primary" aria-hidden="true">{{ initials }}</span>

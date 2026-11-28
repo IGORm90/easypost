@@ -25,6 +25,17 @@ class ProfileService
     }
 
     /**
+     * Changes only the interface language, leaving every other profile
+     * field alone — the switcher's save path (PUT /api/profile/locale).
+     */
+    public function updateLocale(User $user, string $locale): User
+    {
+        $user->update(['locale' => $locale]);
+
+        return $user;
+    }
+
+    /**
      * Generates a new cryptographically random API key, stores only its
      * SHA-256 hash, and returns the plaintext — the one and only time it
      * is ever available, to caller or to us. See task-10-report.md for why

@@ -3,6 +3,7 @@
 namespace App\Http\Controllers\Api;
 
 use App\Http\Controllers\Controller;
+use App\Http\Requests\UpdateLocaleRequest;
 use App\Http\Requests\UpdateProfileRequest;
 use App\Http\Resources\UserResource;
 use App\Models\User;
@@ -20,6 +21,16 @@ class ProfileController extends Controller
         $user = $request->user();
 
         $user = $this->profile->update($user, $request->validated());
+
+        return response()->json(['user' => new UserResource($user)]);
+    }
+
+    public function updateLocale(UpdateLocaleRequest $request): JsonResponse
+    {
+        /** @var User $user */
+        $user = $request->user();
+
+        $user = $this->profile->updateLocale($user, $request->validated('locale'));
 
         return response()->json(['user' => new UserResource($user)]);
     }

@@ -249,3 +249,20 @@ describe('session-expiry interceptor', () => {
     expect(push).not.toHaveBeenCalled()
   })
 })
+
+it.each(['ru', 'en'] as const)('tells the server the interface is in %s on every request', async (locale) => {
+  const client = await freshClient()
+  const { i18n: freshI18n } = await import('../../i18n')
+  freshI18n.global.locale.value = locale
+  let sent: string | undefined
+  client.defaults.adapter = (config: InternalAxiosRequestConfig) => {
+    sent = config.headers.get('Accept-Language') as string | undefined
+    return okAdapter(config)
+  }
+
+  await client.get('/anything')
+
+  // SetLocale reads this header, so a guest's validation errors arrive in the
+  // language on screen rather than the browser's.
+  expect(sent).toBe(locale)
+})

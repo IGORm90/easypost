@@ -1,6 +1,7 @@
 import { flushPromises, mount } from '@vue/test-utils';
 import { createPinia, setActivePinia } from 'pinia';
 import Register from '../Register.vue';
+import { setLocale } from '../../../i18n';
 
 const { get, post, push } = vi.hoisted(() => ({
     get: vi.fn(),
@@ -68,4 +69,17 @@ it('switches to the closed notice when the submit itself is refused with 403', a
     await flushPromises();
 
     expect(wrapper.find('[data-test="registration-closed"]').exists()).toBe(true);
+});
+
+it('registers the account in the language the visitor is looking at', async () => {
+    get.mockResolvedValue({ data: { enabled: true } });
+    post.mockResolvedValue({ data: {} });
+    setLocale('en');
+    const wrapper = mountRegister();
+    await flushPromises();
+
+    await wrapper.get('form').trigger('submit');
+    await flushPromises();
+
+    expect(post).toHaveBeenCalledWith('/auth/register', expect.objectContaining({ locale: 'en' }));
 });

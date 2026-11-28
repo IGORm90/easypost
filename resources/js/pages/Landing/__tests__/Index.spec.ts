@@ -3,6 +3,7 @@ import { createPinia, setActivePinia } from 'pinia';
 import Landing from '../Index.vue';
 import { useAuthStore } from '../../../stores/auth';
 import { i18n } from '../../../i18n';
+import LanguageSwitcher from '../../../components/LanguageSwitcher.vue';
 
 /**
  * The public landing page at `/` (design variant A, «Кобальт — календарь
@@ -56,24 +57,24 @@ it('offers a signed-out visitor sign-in and sign-up, and sends the main call to 
     const w = mountLanding();
 
     const header = w.get('header');
-    expect(header.find('a[href="/login"]').exists()).toBe(true);
-    expect(header.find('a[href="/register"]').exists()).toBe(true);
-    expect(header.find('a[href="/calendar"]').exists()).toBe(false);
+    expect(header.find('a[href="/login?lang=ru"]').exists()).toBe(true);
+    expect(header.find('a[href="/register?lang=ru"]').exists()).toBe(true);
+    expect(header.find('a[href="/calendar?lang=ru"]').exists()).toBe(false);
 
-    expect(w.get('[data-test="hero-cta"]').attributes('href')).toBe('/register');
-    expect(w.get('[data-test="final-cta"]').attributes('href')).toBe('/register');
+    expect(w.get('[data-test="hero-cta"]').attributes('href')).toBe('/register?lang=ru');
+    expect(w.get('[data-test="final-cta"]').attributes('href')).toBe('/register?lang=ru');
 });
 
 it('sends a signed-in member to their calendar instead of the auth forms', () => {
     const w = mountLanding({ signedIn: true });
 
     const header = w.get('header');
-    expect(header.find('a[href="/calendar"]').exists()).toBe(true);
-    expect(header.find('a[href="/login"]').exists()).toBe(false);
-    expect(header.find('a[href="/register"]').exists()).toBe(false);
+    expect(header.find('a[href="/calendar?lang=ru"]').exists()).toBe(true);
+    expect(header.find('a[href="/login?lang=ru"]').exists()).toBe(false);
+    expect(header.find('a[href="/register?lang=ru"]').exists()).toBe(false);
 
-    expect(w.get('[data-test="hero-cta"]').attributes('href')).toBe('/calendar');
-    expect(w.get('[data-test="final-cta"]').attributes('href')).toBe('/calendar');
+    expect(w.get('[data-test="hero-cta"]').attributes('href')).toBe('/calendar?lang=ru');
+    expect(w.get('[data-test="final-cta"]').attributes('href')).toBe('/calendar?lang=ru');
 });
 
 it('keeps the header out of the primary budget so the hero call to action is the one blue element on screen', () => {
@@ -139,4 +140,25 @@ it('labels the mock-up\'s cards with the short wording the narrow day cells fit'
 
     expect(mock).toContain(i18n.global.t('landing.mockup.states.ERROR'));
     expect(mock).not.toContain(i18n.global.t('calendar.state.ERROR'));
+});
+
+
+it('puts a language switcher in the header that does not try to save to a profile', () => {
+    const switcher = mountLanding().get('header').findComponent(LanguageSwitcher);
+
+    expect(switcher.exists()).toBe(true);
+    // This host has no session: a profile save from here could only fail.
+    expect(switcher.props('persist')).toBe(false);
+});
+
+it('hands the chosen language to the app in every link that leaves the page', async () => {
+    const w = mountLanding();
+
+    i18n.global.locale.value = 'en';
+    await w.vm.$nextTick();
+
+    expect(w.find('header a[href="/login?lang=en"]').exists()).toBe(true);
+    expect(w.find('header a[href="/register?lang=en"]').exists()).toBe(true);
+    expect(w.get('[data-test="hero-cta"]').attributes('href')).toBe('/register?lang=en');
+    expect(w.get('[data-test="final-cta"]').attributes('href')).toBe('/register?lang=en');
 });
