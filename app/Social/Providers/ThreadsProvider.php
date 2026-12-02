@@ -3,6 +3,7 @@
 namespace App\Social\Providers;
 
 use App\Models\Integration;
+use App\Social\Contracts\ReportsConfiguration;
 use App\Social\Contracts\SocialProviderInterface;
 use App\Social\Contracts\SupportsRefresh;
 use App\Social\Dto\AuthResultDto;
@@ -47,7 +48,7 @@ use Illuminate\Http\Client\Response;
  * text (`media_type: TEXT`), which is why the trait's requirePublicUrl()
  * is only reached when a segment actually carries an attachment.
  */
-class ThreadsProvider implements SocialProviderInterface, SupportsRefresh
+class ThreadsProvider implements ReportsConfiguration, SocialProviderInterface, SupportsRefresh
 {
     use BoundsHttpTimeouts, PublishesViaMetaContainers, UsesMetaGraph, UsesOAuth2Pkce;
 
@@ -132,6 +133,10 @@ class ThreadsProvider implements SocialProviderInterface, SupportsRefresh
         if (! is_string($code) || $code === '') {
             throw new ProviderAuthException("{$this->name()} did not return an authorization code.");
         }
+
+        // Threads redirects back as `?code=abc#_`; if the SPA hands the
+        // tail on, the exchange is rejected as an invalid code.
+        $code = preg_replace('/#_$/', '', $code);
 
         $verifier = $params['code_verifier'] ?? null;
 

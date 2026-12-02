@@ -74,4 +74,19 @@ return [
         'meta-threads' => ['max' => 200, 'decay_seconds' => 3600],
     ],
 
+    /*
+    |--------------------------------------------------------------------------
+    | Restricted providers
+    |--------------------------------------------------------------------------
+    |
+    | A provider listed in `restricted_providers` is visible and connectable
+    | only to the organizations in `restricted_organizations` (ids). Used
+    | while a network's app is in development mode, where only the app's own
+    | testers can connect; clear the first list once the app is approved. Both
+    | are comma-separated env lists. An empty list restricts nothing.
+    |
+    */
+    'restricted_providers' => array_values(array_filter(array_map('trim', explode(',', (string) env('SOCIAL_RESTRICTED_PROVIDERS', ''))))),
+    'restricted_organizations' => array_values(array_filter(array_map('trim', explode(',', (string) env('SOCIAL_RESTRICTED_ORGANIZATIONS', ''))))),
+
 ];

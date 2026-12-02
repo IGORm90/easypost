@@ -95,10 +95,10 @@ it('builds an authorize url requesting instagram scopes alongside pages_show_lis
 
 it('exchanges the code, extends the token, and fetches the profile', function () {
     Http::fake([
-        'graph.facebook.com/v21.0/oauth/access_token*' => Http::sequence()
+        'graph.facebook.com/v26.0/oauth/access_token*' => Http::sequence()
             ->push(['access_token' => 'short-lived', 'expires_in' => 3600])
             ->push(['access_token' => 'long-lived', 'expires_in' => 5_184_000]),
-        'graph.facebook.com/v21.0/me*' => Http::response(['id' => '10000000001', 'name' => 'Jane Doe']),
+        'graph.facebook.com/v26.0/me*' => Http::response(['id' => '10000000001', 'name' => 'Jane Doe']),
     ]);
 
     $result = instagramProvider()->authenticate(['code' => 'code-1', 'code_verifier' => 'v1'], 'https://app.test/callback');
@@ -114,7 +114,7 @@ it('rejects authenticate() with no code before any network call', function () {
 // --- refresh() ---------------------------------------------------------------
 
 it('refreshes by re-exchanging the current long-lived token', function () {
-    Http::fake(['graph.facebook.com/v21.0/oauth/access_token*' => Http::response(['access_token' => 'rotated', 'expires_in' => 5_184_000])]);
+    Http::fake(['graph.facebook.com/v26.0/oauth/access_token*' => Http::response(['access_token' => 'rotated', 'expires_in' => 5_184_000])]);
 
     $result = instagramProvider()->refresh(instagramIntegration());
 
@@ -129,7 +129,7 @@ it('throws a permanent auth exception when refresh has no stored token', functio
 // --- options() / settings ----------------------------------------------------
 
 it('lists only pages that have a linked instagram business account', function () {
-    Http::fake(['graph.facebook.com/v21.0/me/accounts*' => Http::response(['data' => [
+    Http::fake(['graph.facebook.com/v26.0/me/accounts*' => Http::response(['data' => [
         ['name' => 'Page With IG', 'instagram_business_account' => ['id' => 'ig-account-1', 'username' => 'brand']],
         ['name' => 'Page Without IG'],
     ]])]);
@@ -168,9 +168,9 @@ it('fails permanently when a media item has no public url', function () {
 
 it('publishes a single image as one container, polls it, then publishes it', function () {
     Http::fake([
-        'graph.facebook.com/v21.0/ig-account-1/media' => Http::response(['id' => 'container-1']),
-        'graph.facebook.com/v21.0/container-1?*' => Http::response(['status_code' => 'FINISHED']),
-        'graph.facebook.com/v21.0/ig-account-1/media_publish' => Http::response(['id' => 'ig-post-1']),
+        'graph.facebook.com/v26.0/ig-account-1/media' => Http::response(['id' => 'container-1']),
+        'graph.facebook.com/v26.0/container-1?*' => Http::response(['status_code' => 'FINISHED']),
+        'graph.facebook.com/v26.0/ig-account-1/media_publish' => Http::response(['id' => 'ig-post-1']),
     ]);
 
     $media = new MediaDto(path: '/tmp/x.png', mimeType: 'image/png', publicUrl: 'https://cdn.test/x.png');
@@ -187,12 +187,12 @@ it('publishes a single image as one container, polls it, then publishes it', fun
 
 it('creates per-item carousel children then one carousel container for more than one image', function () {
     Http::fake([
-        'graph.facebook.com/v21.0/ig-account-1/media' => Http::sequence()
+        'graph.facebook.com/v26.0/ig-account-1/media' => Http::sequence()
             ->push(['id' => 'child-1'])
             ->push(['id' => 'child-2'])
             ->push(['id' => 'carousel-1']),
-        'graph.facebook.com/v21.0/carousel-1?*' => Http::response(['status_code' => 'FINISHED']),
-        'graph.facebook.com/v21.0/ig-account-1/media_publish' => Http::response(['id' => 'ig-post-2']),
+        'graph.facebook.com/v26.0/carousel-1?*' => Http::response(['status_code' => 'FINISHED']),
+        'graph.facebook.com/v26.0/ig-account-1/media_publish' => Http::response(['id' => 'ig-post-2']),
     ]);
 
     $media = [
@@ -212,8 +212,8 @@ it('creates per-item carousel children then one carousel container for more than
 
 it('retries as transient when a video container never finishes processing', function () {
     Http::fake([
-        'graph.facebook.com/v21.0/ig-account-1/media' => Http::response(['id' => 'container-vid']),
-        'graph.facebook.com/v21.0/container-vid?*' => Http::response(['status_code' => 'IN_PROGRESS']),
+        'graph.facebook.com/v26.0/ig-account-1/media' => Http::response(['id' => 'container-vid']),
+        'graph.facebook.com/v26.0/container-vid?*' => Http::response(['status_code' => 'IN_PROGRESS']),
     ]);
 
     $media = new MediaDto(path: '/tmp/v.mp4', mimeType: 'video/mp4', publicUrl: 'https://cdn.test/v.mp4');
@@ -232,7 +232,7 @@ it('rejects a resumed-chain anchor since this network never threads', function (
 })->throws(ProviderPermanentException::class);
 
 it('refuses a redirect from graph instead of following it', function () {
-    Http::fake(['graph.facebook.com/v21.0/me/accounts*' => Http::response('SECRET', 302, ['Location' => 'http://169.254.169.254/'])]);
+    Http::fake(['graph.facebook.com/v26.0/me/accounts*' => Http::response('SECRET', 302, ['Location' => 'http://169.254.169.254/'])]);
 
     try {
         instagramProvider()->options(instagramIntegration(), 'accounts');

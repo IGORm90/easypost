@@ -13,6 +13,7 @@ use App\Models\User;
 use App\Services\Integrations\Exceptions\InvalidOAuthStateException;
 use App\Services\Integrations\IntegrationService;
 use App\Services\Integrations\OAuthStateService;
+use App\Services\Integrations\ProviderAvailability;
 use App\Social\Contracts\DeclaresAuthFields;
 use App\Social\Contracts\DeclaresPostSettings;
 use App\Social\Contracts\DeclaresUpdatableSettings;
@@ -30,6 +31,7 @@ use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Http\Response;
 use Illuminate\Support\Facades\Gate;
+use Illuminate\Support\Str;
 use Symfony\Component\HttpKernel\Exception\NotFoundHttpException;
 
 /**
@@ -56,10 +58,18 @@ class IntegrationController extends Controller
         private readonly ProviderRegistry $providers,
         private readonly IntegrationService $integrations,
         private readonly OAuthStateService $states,
+        private readonly ProviderAvailability $availability,
     ) {}
 
-    public function providers(): JsonResponse
+    public function providers(Request $request): JsonResponse
     {
+        $organizationId = $this->requestedOrganizationId($request);
+
+        $available = array_filter(
+            $this->providers->all(),
+            fn (SocialProviderInterface $provider): bool => $this->availability->isAvailable($provider, $organizationId),
+        );
+
         $payload = array_map(
             fn (SocialProviderInterface $provider): array => [
                 'identifier' => $provider->identifier(),
@@ -70,7 +80,7 @@ class IntegrationController extends Controller
                 'settings_fields' => $this->settingsFields($provider),
                 'post_settings' => $this->postSettings($provider),
             ],
-            array_values($this->providers->all()),
+            array_values($available),
         );
 
         return response()->json($payload);
@@ -175,7 +185,7 @@ class IntegrationController extends Controller
      */
     public function authUrl(Request $request, string $provider): JsonResponse
     {
-        $providerInstance = $this->resolveProvider($provider);
+        $providerInstance = $this->resolveProvider($provider, $this->currentOrganization()->id);
         $state = $this->states->generate($this->currentOrganization(), $this->currentUser());
         $authUrl = $providerInstance->generateAuthUrl($state, $this->redirectUri(), $request->all());
 
@@ -215,6 +225,13 @@ class IntegrationController extends Controller
         }
 
         $organization = $state->organization;
+
+        // The restriction can change between starting a flow and finishing
+        // it, and this route has no `organization` middleware, so the
+        // organization bound to the state is the one that is checked.
+        if (! $this->availability->isAvailable($providerInstance, $organization->id)) {
+            throw new NotFoundHttpException('Unknown provider.');
+        }
 
         // Block 5.0.2: the server's own copy of what the provider asked
         // to remember is applied ON TOP of the request body, so a browser
@@ -338,13 +355,42 @@ class IntegrationController extends Controller
      * provider 404s uniformly instead of one call site leaking the
      * registry's own exception (and its class name) to the client.
      */
-    private function resolveProvider(string $identifier): SocialProviderInterface
+    /**
+     * With `$organizationId` the provider must also be available to that
+     * organization; an unavailable one 404s exactly like an unknown one, so
+     * a restricted or unconfigured network is not an existence oracle.
+     */
+    private function resolveProvider(string $identifier, ?string $organizationId = null): SocialProviderInterface
     {
         try {
-            return $this->providers->get($identifier);
+            $provider = $this->providers->get($identifier);
         } catch (UnknownProviderException) {
             throw new NotFoundHttpException('Unknown provider.');
         }
+
+        if ($organizationId !== null && ! $this->availability->isAvailable($provider, $organizationId)) {
+            throw new NotFoundHttpException('Unknown provider.');
+        }
+
+        return $provider;
+    }
+
+    /**
+     * The catalogue sits outside the `organization` middleware, so the
+     * header is optional here, but it is only believed when the user is
+     * really a member: naming someone else's organization must not unlock
+     * its restricted providers.
+     */
+    private function requestedOrganizationId(Request $request): ?string
+    {
+        $id = $request->header('X-Organization');
+        $user = $request->user();
+
+        if (! is_string($id) || ! Str::isUlid($id) || ! $user instanceof User) {
+            return null;
+        }
+
+        return $user->organizations()->whereKey($id)->exists() ? $id : null;
     }
 
     private function findAuthorized(string $id, string $ability): Integration

@@ -80,6 +80,15 @@ return [
     ],
 
     /*
+     * Graph API version shared by Facebook Page and Instagram (Threads is
+     * versioned independently). Meta removes old versions on a schedule,
+     * so this is env-driven.
+     */
+    'meta' => [
+        'graph_version' => env('META_GRAPH_VERSION', 'v26.0'),
+    ],
+
+    /*
      * One Meta app serves Facebook Page, both Instagram providers and
      * Threads, but they are configured separately: a deployment may hold
      * review approval for one and not the others, and sharing one env

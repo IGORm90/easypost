@@ -101,6 +101,19 @@ it('exchanges the code on graph.threads.net, extends the token, and fetches the 
         ->and($result->token)->toBe('long-lived');
 });
 
+it('strips the "#_" fragment Threads appends to the redirect code before exchanging it', function () {
+    Http::fake([
+        'graph.threads.net/oauth/access_token' => Http::response(['access_token' => 'short', 'expires_in' => 3600]),
+        'graph.threads.net/access_token*' => Http::response(['access_token' => 'long', 'expires_in' => 5_184_000]),
+        'graph.threads.net/v1.0/me*' => Http::response(['id' => 'threads-user-1', 'username' => 'brand']),
+    ]);
+
+    threadsProvider()->authenticate(['code' => 'abc#_'], 'https://app.test/callback');
+
+    Http::assertSent(fn ($request) => $request->url() === 'https://graph.threads.net/oauth/access_token'
+        && $request['code'] === 'abc');
+});
+
 it('rejects authenticate() with no code before any network call', function () {
     threadsProvider()->authenticate([], 'https://app.test/callback');
 })->throws(ProviderAuthException::class);

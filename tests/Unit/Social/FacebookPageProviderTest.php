@@ -4,6 +4,7 @@ use App\Models\Integration;
 use App\Social\Contracts\DeclaresAuthFields;
 use App\Social\Contracts\DeclaresUpdatableSettings;
 use App\Social\Contracts\ManualTokenAuth;
+use App\Social\Contracts\ReportsConfiguration;
 use App\Social\Contracts\SupportsOptions;
 use App\Social\Contracts\SupportsRefresh;
 use App\Social\Dto\MediaDto;
@@ -73,6 +74,15 @@ it('resolves facebook-page from the provider registry as an oauth-only provider'
         ->and($provider)->toBeInstanceOf(DeclaresUpdatableSettings::class);
 });
 
+it('reports whether its app credentials are configured', function () {
+    expect(facebookPageProvider())->toBeInstanceOf(ReportsConfiguration::class)
+        ->and(facebookPageProvider()->isConfigured())->toBeTrue();
+
+    config(['services.facebook_page.client_secret' => '']);
+
+    expect(facebookPageProvider()->isConfigured())->toBeFalse();
+});
+
 // --- generateAuthUrl() -----------------------------------------------------
 
 it('builds an authorize url carrying the state, PKCE challenge and scopes, and returns the verifier in extra', function () {
@@ -80,7 +90,7 @@ it('builds an authorize url carrying the state, PKCE challenge and scopes, and r
 
     parse_str((string) parse_url($url->url, PHP_URL_QUERY), $query);
 
-    expect($url->url)->toStartWith('https://www.facebook.com/v21.0/dialog/oauth?')
+    expect($url->url)->toStartWith('https://www.facebook.com/v26.0/dialog/oauth?')
         ->and($query['state'])->toBe('opaque-state-value')
         ->and($query['redirect_uri'])->toBe('https://app.test/integrations/callback')
         ->and($query['client_id'])->toBe('fb-client-id')
@@ -89,6 +99,26 @@ it('builds an authorize url carrying the state, PKCE challenge and scopes, and r
         ->and($query['code_challenge'])->not->toBeEmpty()
         ->and($url->extra['code_verifier'])->toBeString()
         ->and($url->extra['code_verifier'])->not->toBeEmpty();
+});
+
+it('takes the Graph API version from config for both the authorize dialog and Graph calls', function () {
+    config(['services.meta.graph_version' => 'v99.0']);
+
+    $url = facebookPageProvider()->generateAuthUrl('state', 'https://app.test/callback');
+
+    expect($url->url)->toStartWith('https://www.facebook.com/v99.0/dialog/oauth?');
+
+    Http::fake([
+        'graph.facebook.com/v99.0/oauth/access_token*' => Http::sequence()
+            ->push(['access_token' => 'short', 'expires_in' => 3600])
+            ->push(['access_token' => 'long', 'expires_in' => 5_184_000]),
+        'graph.facebook.com/v99.0/me*' => Http::response(['id' => '1', 'name' => 'Jane']),
+    ]);
+
+    facebookPageProvider()->authenticate(['code' => 'c'], 'https://app.test/callback');
+
+    Http::assertSent(fn ($request) => str_contains($request->url(), '/v99.0/'));
+    Http::assertNotSent(fn ($request) => str_contains($request->url(), '/v21.0/'));
 });
 
 it('fails permanently when the client id is not configured', function () {
@@ -101,10 +131,10 @@ it('fails permanently when the client id is not configured', function () {
 
 it('exchanges the code, immediately extends to a long-lived token, and fetches the profile', function () {
     Http::fake([
-        'graph.facebook.com/v21.0/oauth/access_token*' => Http::sequence()
+        'graph.facebook.com/v26.0/oauth/access_token*' => Http::sequence()
             ->push(['access_token' => 'short-lived-token', 'expires_in' => 3600])
             ->push(['access_token' => 'long-lived-token', 'expires_in' => 5_184_000]),
-        'graph.facebook.com/v21.0/me*' => Http::response(['id' => '10000000001', 'name' => 'Jane Doe']),
+        'graph.facebook.com/v26.0/me*' => Http::response(['id' => '10000000001', 'name' => 'Jane Doe']),
     ]);
 
     $result = facebookPageProvider()->authenticate(
@@ -138,7 +168,7 @@ it('rejects authenticate() with no code before any network call', function () {
 
 it('refreshes by re-exchanging the current long-lived token', function () {
     Http::fake([
-        'graph.facebook.com/v21.0/oauth/access_token*' => Http::response(['access_token' => 'rotated-token', 'expires_in' => 5_184_000]),
+        'graph.facebook.com/v26.0/oauth/access_token*' => Http::response(['access_token' => 'rotated-token', 'expires_in' => 5_184_000]),
     ]);
 
     $result = facebookPageProvider()->refresh(facebookPageIntegration());
@@ -153,7 +183,7 @@ it('throws a permanent auth exception when refresh has no stored token', functio
 })->throws(ProviderAuthException::class);
 
 it('maps a rejected refresh to an auth exception via the subcode', function () {
-    Http::fake(['graph.facebook.com/v21.0/oauth/access_token*' => Http::response([
+    Http::fake(['graph.facebook.com/v26.0/oauth/access_token*' => Http::response([
         'error' => ['message' => 'Session has expired', 'code' => 190, 'error_subcode' => 463],
     ], 400)]);
 
@@ -163,7 +193,7 @@ it('maps a rejected refresh to an auth exception via the subcode', function () {
 // --- options() / settings ----------------------------------------------------
 
 it('lists connected pages from /me/accounts', function () {
-    Http::fake(['graph.facebook.com/v21.0/me/accounts*' => Http::response([
+    Http::fake(['graph.facebook.com/v26.0/me/accounts*' => Http::response([
         'data' => [
             ['id' => 'page-1', 'name' => 'My Page'],
             ['id' => 'page-2', 'name' => 'Other Page'],
@@ -193,10 +223,10 @@ it('declares page_id as the only updatable setting, mapped to the pages option',
 
 it('publishes a text post to the feed using the resolved page token, not the user token', function () {
     Http::fake([
-        'graph.facebook.com/v21.0/me/accounts*' => Http::response(['data' => [
+        'graph.facebook.com/v26.0/me/accounts*' => Http::response(['data' => [
             ['id' => 'page-1', 'access_token' => 'page-token-1'],
         ]]),
-        'graph.facebook.com/v21.0/page-1/feed*' => Http::response(['id' => 'page-1_123']),
+        'graph.facebook.com/v26.0/page-1/feed*' => Http::response(['id' => 'page-1_123']),
     ]);
 
     $result = facebookPageProvider()->post(facebookPageIntegration(), [
@@ -211,10 +241,10 @@ it('publishes a text post to the feed using the resolved page token, not the use
 
 it('publishes a photo post when the segment carries one image', function () {
     Http::fake([
-        'graph.facebook.com/v21.0/me/accounts*' => Http::response(['data' => [
+        'graph.facebook.com/v26.0/me/accounts*' => Http::response(['data' => [
             ['id' => 'page-1', 'access_token' => 'page-token-1'],
         ]]),
-        'graph.facebook.com/v21.0/page-1/photos*' => Http::response(['id' => 'photo-1', 'post_id' => 'page-1_456']),
+        'graph.facebook.com/v26.0/page-1/photos*' => Http::response(['id' => 'photo-1', 'post_id' => 'page-1_456']),
     ]);
 
     $media = new MediaDto(path: __FILE__, mimeType: 'image/png', originalFilename: 'photo.png');
@@ -233,7 +263,7 @@ it('fails permanently when the channel has no page selected', function () {
 })->throws(ProviderPermanentException::class);
 
 it('fails permanently when the selected page is no longer in /me/accounts', function () {
-    Http::fake(['graph.facebook.com/v21.0/me/accounts*' => Http::response(['data' => []])]);
+    Http::fake(['graph.facebook.com/v26.0/me/accounts*' => Http::response(['data' => []])]);
 
     facebookPageProvider()->post(facebookPageIntegration(), [
         new PostPayloadDto(content: 'hello'),
@@ -241,7 +271,7 @@ it('fails permanently when the selected page is no longer in /me/accounts', func
 })->throws(ProviderPermanentException::class);
 
 it('rejects a resumed-chain anchor since this network never threads', function () {
-    Http::fake(['graph.facebook.com/v21.0/me/accounts*' => Http::response(['data' => [
+    Http::fake(['graph.facebook.com/v26.0/me/accounts*' => Http::response(['data' => [
         ['id' => 'page-1', 'access_token' => 'page-token-1'],
     ]])]);
 
@@ -253,7 +283,7 @@ it('rejects a resumed-chain anchor since this network never threads', function (
 // --- error mapping ------------------------------------------------------------
 
 it('maps a rate-limit error code to ProviderRateLimitException', function () {
-    Http::fake(['graph.facebook.com/v21.0/me/accounts*' => Http::response([
+    Http::fake(['graph.facebook.com/v26.0/me/accounts*' => Http::response([
         'error' => ['message' => 'Application request limit reached', 'code' => 4],
     ], 400)]);
 
@@ -261,7 +291,7 @@ it('maps a rate-limit error code to ProviderRateLimitException', function () {
 })->throws(ProviderRateLimitException::class);
 
 it('maps an ordinary 5xx to ProviderTransientException', function () {
-    Http::fake(['graph.facebook.com/v21.0/me/accounts*' => Http::response('upstream error', 503)]);
+    Http::fake(['graph.facebook.com/v26.0/me/accounts*' => Http::response('upstream error', 503)]);
 
     facebookPageProvider()->options(facebookPageIntegration(), 'pages');
 })->throws(ProviderTransientException::class);
@@ -279,7 +309,7 @@ it('does not leak the access token through the exception chain on a network-leve
 });
 
 it('refuses a redirect from facebook instead of following it', function () {
-    Http::fake(['graph.facebook.com/v21.0/me/accounts*' => Http::response('SECRET-BODY-NEVER-SHOWN', 302, [
+    Http::fake(['graph.facebook.com/v26.0/me/accounts*' => Http::response('SECRET-BODY-NEVER-SHOWN', 302, [
         'Location' => 'http://169.254.169.254/latest/meta-data',
     ])]);
 

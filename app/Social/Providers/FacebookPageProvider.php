@@ -4,6 +4,7 @@ namespace App\Social\Providers;
 
 use App\Models\Integration;
 use App\Social\Contracts\DeclaresUpdatableSettings;
+use App\Social\Contracts\ReportsConfiguration;
 use App\Social\Contracts\SocialProviderInterface;
 use App\Social\Contracts\SupportsOptions;
 use App\Social\Contracts\SupportsRefresh;
@@ -49,11 +50,9 @@ use Illuminate\Http\Client\Response;
  * picker `SupportsOptions::options('pages')` drives, same as any other
  * "pick from a per-account list" setting in this app.
  */
-class FacebookPageProvider implements DeclaresUpdatableSettings, SocialProviderInterface, SupportsOptions, SupportsRefresh
+class FacebookPageProvider implements DeclaresUpdatableSettings, ReportsConfiguration, SocialProviderInterface, SupportsOptions, SupportsRefresh
 {
     use BoundsHttpTimeouts, ReadsMediaFiles, UsesMetaGraph, UsesOAuth2Pkce;
-
-    private const string AUTHORIZE_URL = 'https://www.facebook.com/v21.0/dialog/oauth';
 
     private const string SCOPES = 'pages_show_list,pages_manage_posts,pages_read_engagement';
 
@@ -102,7 +101,7 @@ class FacebookPageProvider implements DeclaresUpdatableSettings, SocialProviderI
             'code_challenge_method' => 'S256',
         ]);
 
-        return new AuthUrlDto(url: self::AUTHORIZE_URL.'?'.$query, extra: ['code_verifier' => $verifier]);
+        return new AuthUrlDto(url: $this->facebookDialogUrl().'?'.$query, extra: ['code_verifier' => $verifier]);
     }
 
     /**

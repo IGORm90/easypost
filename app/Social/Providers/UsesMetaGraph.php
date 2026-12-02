@@ -22,16 +22,26 @@ use Illuminate\Http\Client\Response;
 trait UsesMetaGraph
 {
     /**
-     * Threads versions its API independently of the main Graph API
-     * (`v1.0`, not `v21.0`), so this is overridable the same way
-     * `graphHost()` is. Not a class constant (PHPStan flags a trait
-     * constant as unused in any composing class that overrides the one
-     * method reading it, e.g. ThreadsProvider) — a literal default
-     * here carries the same "one place to bump" property.
+     * Meta retires Graph versions on a fixed schedule, so the version is
+     * operator config (`META_GRAPH_VERSION`) rather than a literal: bumping
+     * it must not need a deploy of code. Threads versions its API
+     * independently of the main Graph API (`v1.0`), so this is overridable
+     * the same way `graphHost()` is.
      */
     protected function graphVersion(): string
     {
-        return 'v21.0';
+        $version = config('services.meta.graph_version');
+
+        return is_string($version) && $version !== '' ? $version : 'v26.0';
+    }
+
+    /**
+     * The Facebook Login dialog lives on www.facebook.com but is versioned
+     * exactly like the Graph API, so it follows the same setting.
+     */
+    protected function facebookDialogUrl(): string
+    {
+        return 'https://www.facebook.com/'.$this->graphVersion().'/dialog/oauth';
     }
 
     /**
@@ -67,6 +77,24 @@ trait UsesMetaGraph
     private function call(Closure $call, string $context): array
     {
         return (new ProviderCall($this->name(), new MetaGraphErrors($this->name())))->json($call, $context);
+    }
+
+    /**
+     * Implements ReportsConfiguration for every provider composing this
+     * trait: usable only when the operator has put both halves of the app
+     * credentials in `.env`.
+     */
+    public function isConfigured(): bool
+    {
+        foreach (['client_id', 'client_secret'] as $key) {
+            $value = config("{$this->configPrefix()}.{$key}");
+
+            if (! is_string($value) || $value === '') {
+                return false;
+            }
+        }
+
+        return true;
     }
 
     private function requireConfig(string $key): string
