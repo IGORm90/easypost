@@ -101,11 +101,11 @@ trait PublishesViaMetaContainers
 
         for ($attempt = 0; $attempt < $maxAttempts; $attempt++) {
             $body = $this->call(
-                fn (): Response => $this->http()->get($this->graphUrl($creationId), ['fields' => 'status_code', 'access_token' => $token]),
+                fn (): Response => $this->http()->get($this->graphUrl($creationId), ['fields' => $this->containerStatusField(), 'access_token' => $token]),
                 'checking media processing status',
             );
 
-            $status = $body['status_code'] ?? null;
+            $status = $body[$this->containerStatusField()] ?? $body['status_code'] ?? $body['status'] ?? null;
 
             if ($status === 'FINISHED') {
                 return;
@@ -121,6 +121,16 @@ trait PublishesViaMetaContainers
         }
 
         throw new ProviderTransientException("The {$this->name()} API did not finish processing media in time; this publish will be retried.");
+    }
+
+    /**
+     * Name of the container-state field to ask for. Graph answers an unknown
+     * name in `fields` with error 100, so a provider whose network calls it
+     * something else overrides this rather than asking for both.
+     */
+    protected function containerStatusField(): string
+    {
+        return 'status_code';
     }
 
     protected function publishContainer(string $node, string $ownerId, string $token, string $creationId): string

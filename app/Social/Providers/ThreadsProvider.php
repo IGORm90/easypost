@@ -28,8 +28,9 @@ use Illuminate\Http\Client\Response;
  * entirely (Channels/Index.vue::beginConnect()).
  *
  * A separate app surface from the other two Meta providers: Threads
- * authorizes at `threads.net` (not `facebook.com`) and its Graph calls
- * target `graph.threads.net` on API version `v1.0` (not the main Graph
+ * authorizes at `threads.com` (not `facebook.com`) and its Graph calls
+ * target `graph.threads.com` (both configurable, see config/services.php)
+ * on API version `v1.0` (not the main Graph
  * API's `v21.0`) — see UsesMetaGraph::graphHost()/graphVersion(). Same
  * error envelope shape, though, so UsesMetaGraph's decoding is reused
  * unchanged.
@@ -51,17 +52,6 @@ use Illuminate\Http\Client\Response;
 class ThreadsProvider implements ReportsConfiguration, SocialProviderInterface, SupportsRefresh
 {
     use BoundsHttpTimeouts, PublishesViaMetaContainers, UsesMetaGraph, UsesOAuth2Pkce;
-
-    private const string AUTHORIZE_URL = 'https://threads.net/oauth/authorize';
-
-    private const string TOKEN_URL = 'https://graph.threads.net/oauth/access_token';
-
-    /**
-     * Deliberately NOT under the versioned graphUrl() path — Threads'
-     * own long-lived-token exchange is documented at this bare host
-     * path, unlike every other Graph call this provider makes.
-     */
-    private const string LONG_LIVED_TOKEN_URL = 'https://graph.threads.net/access_token';
 
     private const string SCOPES = 'threads_basic,threads_content_publish';
 
@@ -95,7 +85,22 @@ class ThreadsProvider implements ReportsConfiguration, SocialProviderInterface, 
 
     protected function graphHost(): string
     {
-        return 'graph.threads.net';
+        return (string) config('services.meta_threads.graph_host', 'graph.threads.com');
+    }
+
+    protected function containerStatusField(): string
+    {
+        return 'status';
+    }
+
+    /**
+     * Deliberately NOT under the versioned graphUrl() path — Threads'
+     * token endpoints are documented at the bare host, unlike every other
+     * Graph call this provider makes.
+     */
+    private function tokenUrl(string $path): string
+    {
+        return 'https://'.$this->graphHost().'/'.$path;
     }
 
     protected function graphVersion(): string
@@ -120,7 +125,7 @@ class ThreadsProvider implements ReportsConfiguration, SocialProviderInterface, 
             'code_challenge_method' => 'S256',
         ]);
 
-        return new AuthUrlDto(url: self::AUTHORIZE_URL.'?'.$query, extra: ['code_verifier' => $verifier]);
+        return new AuthUrlDto(url: 'https://'.config('services.meta_threads.authorize_host', 'threads.com').'/oauth/authorize?'.$query, extra: ['code_verifier' => $verifier]);
     }
 
     /**
@@ -141,7 +146,7 @@ class ThreadsProvider implements ReportsConfiguration, SocialProviderInterface, 
         $verifier = $params['code_verifier'] ?? null;
 
         $body = $this->call(
-            fn (): Response => $this->http()->asForm()->post(self::TOKEN_URL, array_filter([
+            fn (): Response => $this->http()->asForm()->post($this->tokenUrl('oauth/access_token'), array_filter([
                 'client_id' => $this->requireConfig('client_id'),
                 'client_secret' => $this->requireConfig('client_secret'),
                 'grant_type' => 'authorization_code',
@@ -169,7 +174,15 @@ class ThreadsProvider implements ReportsConfiguration, SocialProviderInterface, 
             throw new ProviderAuthException("This {$this->name()} channel has no token; it must be reconnected.");
         }
 
-        $body = $this->exchangeForLongLivedToken($currentToken);
+        // Extends a still-valid long-lived token (Meta requires it to be at
+        // least 24h old). th_exchange_token is only for a short-lived one.
+        $body = $this->call(
+            fn (): Response => $this->http()->get($this->tokenUrl('refresh_access_token'), [
+                'grant_type' => 'th_refresh_token',
+                'access_token' => $currentToken,
+            ]),
+            'refreshing the long-lived token',
+        );
         $token = $body['access_token'] ?? null;
         $expiresIn = $body['expires_in'] ?? null;
 
@@ -216,11 +229,32 @@ class ThreadsProvider implements ReportsConfiguration, SocialProviderInterface, 
                 throw $e;
             }
 
-            $results[$index] = new PostResultDto(releaseId: $releaseId);
+            $results[$index] = new PostResultDto(releaseId: $releaseId, releaseUrl: $this->permalinkOf($token, $releaseId));
             $previousReleaseId = $releaseId;
         }
 
         return $results;
+    }
+
+    /**
+     * Best effort: the segment is already published (a terminal state), so
+     * a failed lookup must never fail the publish or look like a partial
+     * failure of the chain — the link is simply absent.
+     */
+    private function permalinkOf(string $token, string $releaseId): ?string
+    {
+        try {
+            $body = $this->call(
+                fn (): Response => $this->http()->get($this->graphUrl($releaseId), ['fields' => 'permalink', 'access_token' => $token]),
+                'fetching the post permalink',
+            );
+        } catch (ProviderException) {
+            return null;
+        }
+
+        $permalink = $body['permalink'] ?? null;
+
+        return is_string($permalink) && $permalink !== '' ? $permalink : null;
     }
 
     private function createSegmentContainer(string $threadsUserId, string $token, PostPayloadDto $payload, ?string $replyTo): string
@@ -254,7 +288,7 @@ class ThreadsProvider implements ReportsConfiguration, SocialProviderInterface, 
         }
 
         $me = $this->call(
-            fn (): Response => $this->http()->get($this->graphUrl('me'), ['fields' => 'id,username', 'access_token' => $token]),
+            fn (): Response => $this->http()->get($this->graphUrl('me'), ['fields' => 'id,username,threads_profile_picture_url', 'access_token' => $token]),
             'fetching the account profile',
         );
 
@@ -270,24 +304,22 @@ class ThreadsProvider implements ReportsConfiguration, SocialProviderInterface, 
             name: '@'.$username,
             token: $token,
             expiresAt: is_int($expiresIn) || is_float($expiresIn) ? CarbonImmutable::now()->addSeconds((int) $expiresIn) : null,
+            picture: is_string($me['threads_profile_picture_url'] ?? null) && $me['threads_profile_picture_url'] !== '' ? $me['threads_profile_picture_url'] : null,
         );
     }
 
     /**
-     * Threads' long-lived exchange is its own endpoint
-     * (LONG_LIVED_TOKEN_URL, not under graphUrl()) and its own grant
-     * (`th_exchange_token`, authenticated with `client_secret` alone —
-     * no `client_id`). Reused for refresh() the same way
-     * FacebookPageProvider/InstagramProvider reuse theirs: called again
-     * later with the current stored token instead of a fresh
-     * short-lived one, extending it another ~60 days.
+     * Short-lived → long-lived exchange: its own endpoint (not under
+     * graphUrl()) and its own grant (`th_exchange_token`, authenticated
+     * with `client_secret` alone — no `client_id`). Used only at connect
+     * time; renewal is refresh()'s `th_refresh_token`.
      *
      * @return array<string, mixed>
      */
     private function exchangeForLongLivedToken(string $token): array
     {
         return $this->call(
-            fn (): Response => $this->http()->get(self::LONG_LIVED_TOKEN_URL, [
+            fn (): Response => $this->http()->get($this->tokenUrl('access_token'), [
                 'grant_type' => 'th_exchange_token',
                 'client_secret' => $this->requireConfig('client_secret'),
                 'access_token' => $token,

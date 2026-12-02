@@ -73,44 +73,45 @@ it('resolves meta-threads from the provider registry as an oauth-only provider',
 
 // --- generateAuthUrl() / authenticate() -------------------------------------
 
-it('builds an authorize url on threads.net with threads scopes', function () {
+it('builds an authorize url on threads.com with threads scopes', function () {
     $url = threadsProvider()->generateAuthUrl('state-1', 'https://app.test/integrations/callback');
 
     parse_str((string) parse_url($url->url, PHP_URL_QUERY), $query);
 
-    expect($url->url)->toStartWith('https://threads.net/oauth/authorize?')
+    expect($url->url)->toStartWith('https://threads.com/oauth/authorize?')
         ->and($query['scope'])->toContain('threads_basic')->toContain('threads_content_publish')
         ->and($url->extra['code_verifier'])->toBeString()
         ->and($url->extra['code_verifier'])->not->toBeEmpty();
 });
 
-it('exchanges the code on graph.threads.net, extends the token, and fetches the profile', function () {
+it('exchanges the code on graph.threads.com, extends the token, and fetches the profile', function () {
     Http::fake([
-        'graph.threads.net/oauth/access_token' => Http::response(['access_token' => 'short-lived', 'user_id' => 'threads-user-1']),
-        'graph.threads.net/access_token*' => Http::response(['access_token' => 'long-lived', 'expires_in' => 5_184_000]),
-        'graph.threads.net/v1.0/me*' => Http::response(['id' => 'threads-user-1', 'username' => 'brand']),
+        'graph.threads.com/oauth/access_token' => Http::response(['access_token' => 'short-lived', 'user_id' => 'threads-user-1']),
+        'graph.threads.com/access_token*' => Http::response(['access_token' => 'long-lived', 'expires_in' => 5_184_000]),
+        'graph.threads.com/v1.0/me*' => Http::response(['id' => 'threads-user-1', 'username' => 'brand', 'threads_profile_picture_url' => 'https://cdn.test/me.jpg']),
     ]);
 
     $result = threadsProvider()->authenticate(['code' => 'code-1', 'code_verifier' => 'v1'], 'https://app.test/callback');
 
-    Http::assertSent(fn ($request) => $request->url() !== 'https://graph.threads.net/oauth/access_token'
+    Http::assertSent(fn ($request) => $request->url() !== 'https://graph.threads.com/oauth/access_token'
         || ($request['code'] === 'code-1' && $request['code_verifier'] === 'v1'));
 
     expect($result->internalId)->toBe('threads-user-1')
         ->and($result->name)->toBe('@brand')
-        ->and($result->token)->toBe('long-lived');
+        ->and($result->token)->toBe('long-lived')
+        ->and($result->picture)->toBe('https://cdn.test/me.jpg');
 });
 
 it('strips the "#_" fragment Threads appends to the redirect code before exchanging it', function () {
     Http::fake([
-        'graph.threads.net/oauth/access_token' => Http::response(['access_token' => 'short', 'expires_in' => 3600]),
-        'graph.threads.net/access_token*' => Http::response(['access_token' => 'long', 'expires_in' => 5_184_000]),
-        'graph.threads.net/v1.0/me*' => Http::response(['id' => 'threads-user-1', 'username' => 'brand']),
+        'graph.threads.com/oauth/access_token' => Http::response(['access_token' => 'short', 'expires_in' => 3600]),
+        'graph.threads.com/access_token*' => Http::response(['access_token' => 'long', 'expires_in' => 5_184_000]),
+        'graph.threads.com/v1.0/me*' => Http::response(['id' => 'threads-user-1', 'username' => 'brand']),
     ]);
 
     threadsProvider()->authenticate(['code' => 'abc#_'], 'https://app.test/callback');
 
-    Http::assertSent(fn ($request) => $request->url() === 'https://graph.threads.net/oauth/access_token'
+    Http::assertSent(fn ($request) => $request->url() === 'https://graph.threads.com/oauth/access_token'
         && $request['code'] === 'abc');
 });
 
@@ -120,14 +121,14 @@ it('rejects authenticate() with no code before any network call', function () {
 
 // --- refresh() ---------------------------------------------------------------
 
-it('refreshes via th_exchange_token authenticated with the client secret alone', function () {
-    Http::fake(['graph.threads.net/access_token*' => Http::response(['access_token' => 'rotated', 'expires_in' => 5_184_000])]);
+it('refreshes via th_refresh_token with the stored token alone', function () {
+    Http::fake(['graph.threads.com/refresh_access_token*' => Http::response(['access_token' => 'rotated', 'expires_in' => 5_184_000])]);
 
     $result = threadsProvider()->refresh(threadsIntegration());
 
-    Http::assertSent(fn ($request) => $request['grant_type'] === 'th_exchange_token'
+    Http::assertSent(fn ($request) => $request['grant_type'] === 'th_refresh_token'
         && $request['access_token'] === 'threads-long-lived-token'
-        && $request['client_secret'] === 'threads-client-secret');
+        && ! isset($request['client_secret']));
 
     expect($result->token)->toBe('rotated');
 });
@@ -140,9 +141,10 @@ it('throws a permanent auth exception when refresh has no stored token', functio
 
 it('publishes a text-only segment as a TEXT container', function () {
     Http::fake([
-        'graph.threads.net/v1.0/threads-user-1/threads' => Http::response(['id' => 'container-1']),
-        'graph.threads.net/v1.0/container-1?*' => Http::response(['status_code' => 'FINISHED']),
-        'graph.threads.net/v1.0/threads-user-1/threads_publish' => Http::response(['id' => 'thread-1']),
+        'graph.threads.com/v1.0/thread-*' => Http::response(['permalink' => 'https://www.threads.com/@brand/post/abc']),
+        'graph.threads.com/v1.0/threads-user-1/threads' => Http::response(['id' => 'container-1']),
+        'graph.threads.com/v1.0/container-1?*' => Http::response(['status_code' => 'FINISHED']),
+        'graph.threads.com/v1.0/threads-user-1/threads_publish' => Http::response(['id' => 'thread-1']),
     ]);
 
     $result = threadsProvider()->post(threadsIntegration(), [new PostPayloadDto(content: 'hello threads')]);
@@ -155,9 +157,10 @@ it('publishes a text-only segment as a TEXT container', function () {
 
 it('publishes an image segment as an IMAGE container built from the public url', function () {
     Http::fake([
-        'graph.threads.net/v1.0/threads-user-1/threads' => Http::response(['id' => 'container-2']),
-        'graph.threads.net/v1.0/container-2?*' => Http::response(['status_code' => 'FINISHED']),
-        'graph.threads.net/v1.0/threads-user-1/threads_publish' => Http::response(['id' => 'thread-2']),
+        'graph.threads.com/v1.0/thread-*' => Http::response(['permalink' => 'https://www.threads.com/@brand/post/abc']),
+        'graph.threads.com/v1.0/threads-user-1/threads' => Http::response(['id' => 'container-2']),
+        'graph.threads.com/v1.0/container-2?*' => Http::response(['status_code' => 'FINISHED']),
+        'graph.threads.com/v1.0/threads-user-1/threads_publish' => Http::response(['id' => 'thread-2']),
     ]);
 
     $media = new MediaDto(path: '/tmp/x.png', mimeType: 'image/png', publicUrl: 'https://cdn.test/x.png');
@@ -166,6 +169,51 @@ it('publishes an image segment as an IMAGE container built from the public url',
 
     Http::assertSent(fn ($request) => ! str_ends_with($request->url(), '/threads-user-1/threads')
         || ($request['media_type'] === 'IMAGE' && $request['image_url'] === 'https://cdn.test/x.png'));
+});
+
+it('polls the container through the "status" field and accepts either key in the answer', function () {
+    Http::fake([
+        'graph.threads.com/v1.0/thread-*' => Http::response(['permalink' => 'https://www.threads.com/@brand/post/abc']),
+        'graph.threads.com/v1.0/threads-user-1/threads' => Http::response(['id' => 'container-s']),
+        'graph.threads.com/v1.0/container-s?*' => Http::response(['status' => 'FINISHED']),
+        'graph.threads.com/v1.0/threads-user-1/threads_publish' => Http::response(['id' => 'thread-s']),
+    ]);
+
+    $result = threadsProvider()->post(threadsIntegration(), [new PostPayloadDto(content: 'status field')]);
+
+    Http::assertSent(fn ($request) => ! str_contains($request->url(), 'container-s?')
+        || $request['fields'] === 'status');
+
+    expect($result[0]->releaseId)->toBe('thread-s');
+});
+
+it('returns the permalink of every published segment as its release url', function () {
+    Http::fake([
+        'graph.threads.com/v1.0/thread-root?*' => Http::response(['permalink' => 'https://www.threads.com/@brand/post/root']),
+        'graph.threads.com/v1.0/thread-reply?*' => Http::response(['permalink' => 'https://www.threads.com/@brand/post/reply']),
+        'graph.threads.com/v1.0/threads-user-1/threads' => Http::sequence()->push(['id' => 'container-root'])->push(['id' => 'container-reply']),
+        'graph.threads.com/v1.0/container-*' => Http::response(['status_code' => 'FINISHED']),
+        'graph.threads.com/v1.0/threads-user-1/threads_publish' => Http::sequence()->push(['id' => 'thread-root'])->push(['id' => 'thread-reply']),
+    ]);
+
+    $result = threadsProvider()->post(threadsIntegration(), [new PostPayloadDto(content: 'a'), new PostPayloadDto(content: 'b')]);
+
+    expect($result[0]->releaseUrl)->toBe('https://www.threads.com/@brand/post/root')
+        ->and($result[1]->releaseUrl)->toBe('https://www.threads.com/@brand/post/reply');
+});
+
+it('keeps a published segment published when its permalink cannot be fetched', function () {
+    Http::fake([
+        'graph.threads.com/v1.0/thread-root?*' => Http::response(['error' => ['message' => 'boom', 'code' => 2]], 500),
+        'graph.threads.com/v1.0/threads-user-1/threads' => Http::response(['id' => 'container-root']),
+        'graph.threads.com/v1.0/container-root?*' => Http::response(['status_code' => 'FINISHED']),
+        'graph.threads.com/v1.0/threads-user-1/threads_publish' => Http::response(['id' => 'thread-root']),
+    ]);
+
+    $result = threadsProvider()->post(threadsIntegration(), [new PostPayloadDto(content: 'root')]);
+
+    expect($result[0]->releaseId)->toBe('thread-root')
+        ->and($result[0]->releaseUrl)->toBeNull();
 });
 
 it('fails permanently when an image segment has no public url', function () {
@@ -178,12 +226,13 @@ it('fails permanently when an image segment has no public url', function () {
 
 it('replies each later segment to the previous one it just published', function () {
     Http::fake([
-        'graph.threads.net/v1.0/threads-user-1/threads' => Http::sequence()
+        'graph.threads.com/v1.0/thread-*' => Http::response(['permalink' => 'https://www.threads.com/@brand/post/abc']),
+        'graph.threads.com/v1.0/threads-user-1/threads' => Http::sequence()
             ->push(['id' => 'container-root'])
             ->push(['id' => 'container-reply']),
-        'graph.threads.net/v1.0/container-root?*' => Http::response(['status_code' => 'FINISHED']),
-        'graph.threads.net/v1.0/container-reply?*' => Http::response(['status_code' => 'FINISHED']),
-        'graph.threads.net/v1.0/threads-user-1/threads_publish' => Http::sequence()
+        'graph.threads.com/v1.0/container-root?*' => Http::response(['status_code' => 'FINISHED']),
+        'graph.threads.com/v1.0/container-reply?*' => Http::response(['status_code' => 'FINISHED']),
+        'graph.threads.com/v1.0/threads-user-1/threads_publish' => Http::sequence()
             ->push(['id' => 'thread-root'])
             ->push(['id' => 'thread-reply']),
     ]);
@@ -207,9 +256,10 @@ it('replies each later segment to the previous one it just published', function 
 
 it('honours a resumed chain\'s reply_to_id on the first segment', function () {
     Http::fake([
-        'graph.threads.net/v1.0/threads-user-1/threads' => Http::response(['id' => 'container-resumed']),
-        'graph.threads.net/v1.0/container-resumed?*' => Http::response(['status_code' => 'FINISHED']),
-        'graph.threads.net/v1.0/threads-user-1/threads_publish' => Http::response(['id' => 'thread-resumed']),
+        'graph.threads.com/v1.0/thread-*' => Http::response(['permalink' => 'https://www.threads.com/@brand/post/abc']),
+        'graph.threads.com/v1.0/threads-user-1/threads' => Http::response(['id' => 'container-resumed']),
+        'graph.threads.com/v1.0/container-resumed?*' => Http::response(['status_code' => 'FINISHED']),
+        'graph.threads.com/v1.0/threads-user-1/threads_publish' => Http::response(['id' => 'thread-resumed']),
     ]);
 
     threadsProvider()->post(threadsIntegration(), [
@@ -222,11 +272,12 @@ it('honours a resumed chain\'s reply_to_id on the first segment', function () {
 
 it('throws a partial failure carrying already-published results when a later segment fails', function () {
     Http::fake([
-        'graph.threads.net/v1.0/threads-user-1/threads' => Http::sequence()
+        'graph.threads.com/v1.0/thread-*' => Http::response(['permalink' => 'https://www.threads.com/@brand/post/abc']),
+        'graph.threads.com/v1.0/threads-user-1/threads' => Http::sequence()
             ->push(['id' => 'container-root'])
             ->push(['error' => ['message' => 'rejected', 'code' => 100]], 400),
-        'graph.threads.net/v1.0/container-root?*' => Http::response(['status_code' => 'FINISHED']),
-        'graph.threads.net/v1.0/threads-user-1/threads_publish' => Http::response(['id' => 'thread-root']),
+        'graph.threads.com/v1.0/container-root?*' => Http::response(['status_code' => 'FINISHED']),
+        'graph.threads.com/v1.0/threads-user-1/threads_publish' => Http::response(['id' => 'thread-root']),
     ]);
 
     try {
@@ -240,4 +291,20 @@ it('throws a partial failure carrying already-published results when a later seg
             ->and($e->published[0]->releaseId)->toBe('thread-root')
             ->and($e->published)->not->toHaveKey(1);
     }
+});
+
+// --- configurable hosts -----------------------------------------------------------
+
+it('takes the authorize and graph hosts from config so a rollback needs no release', function () {
+    config([
+        'services.meta_threads.authorize_host' => 'threads.net',
+        'services.meta_threads.graph_host' => 'graph.threads.net',
+    ]);
+    Http::fake(['graph.threads.net/refresh_access_token*' => Http::response(['access_token' => 'rotated', 'expires_in' => 5_184_000])]);
+
+    $url = threadsProvider()->generateAuthUrl('s', 'https://app.test/cb');
+    threadsProvider()->refresh(threadsIntegration());
+
+    expect($url->url)->toStartWith('https://threads.net/oauth/authorize?');
+    Http::assertSent(fn ($request) => str_starts_with($request->url(), 'https://graph.threads.net/refresh_access_token'));
 });

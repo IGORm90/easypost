@@ -112,6 +112,11 @@ return [
     'meta_threads' => [
         'client_id' => env('META_THREADS_CLIENT_ID'),
         'client_secret' => env('META_THREADS_CLIENT_SECRET'),
+        // Documented hosts are threads.com / graph.threads.com. The
+        // pre-rename threads.net pair still resolves, so a live problem
+        // with the new hosts is rolled back through env, without a release.
+        'authorize_host' => env('META_THREADS_AUTHORIZE_HOST', 'threads.com'),
+        'graph_host' => env('META_THREADS_GRAPH_HOST', 'graph.threads.com'),
     ],
 
     /*
