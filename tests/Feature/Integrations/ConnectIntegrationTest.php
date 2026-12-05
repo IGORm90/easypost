@@ -65,6 +65,20 @@ it('clears refresh_needed on reconnect', function () {
         ->and($reconnected->refresh_needed)->toBeFalse();
 });
 
+it('stores an avatar url longer than 255 characters', function () {
+    // A signed Instagram/Threads CDN avatar URL (the one Threads returns as
+    // threads_profile_picture_url) runs to ~800 characters. The column used to be
+    // varchar(255), so the INSERT failed with SQLSTATE 22001 after the provider had
+    // already handed over a valid token, and the connect surfaced as a generic error.
+    $org = Organization::factory()->create();
+    $picture = 'https://scontent.cdninstagram.com/v/t51/avatar.png?'.str_repeat('a=b&', 200);
+
+    $integration = app(IntegrationService::class)->connect($org, 'telegram', new AuthResultDto('acc-1', 'Chan', 'tok-1', picture: $picture));
+
+    expect(strlen($picture))->toBeGreaterThan(255)
+        ->and($integration->fresh()->picture)->toBe($picture);
+});
+
 it('does not create a duplicate live row across separate provider accounts or organizations', function () {
     $orgA = Organization::factory()->create();
     $orgB = Organization::factory()->create();
