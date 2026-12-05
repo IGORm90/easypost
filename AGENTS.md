@@ -11,6 +11,14 @@ axios with Sanctum cookie auth. Everything is scoped to an `Organization`.
 The repo is a Laravel/Vue rewrite of Postiz; the original inventory and mapping live in
 `LARAVEL_REWRITE_PLAN.md`.
 
+### Production domains
+
+- Landing: `https://easy-posting.com/`
+- App (SPA + API): `https://app.easy-posting.com`
+- OAuth redirect URI for publishing channels (`INTEGRATIONS_REDIRECT_URL`):
+  `https://app.easy-posting.com/integrations/callback` — it must be registered verbatim in each
+  provider's developer console (e.g. Meta → Threads → Redirect Callback URLs).
+
 ### Detailed docs (read the relevant one before working in that area)
 
 - **`README.md`** — env-var tables, per-provider credential setup, quick start, known issues.

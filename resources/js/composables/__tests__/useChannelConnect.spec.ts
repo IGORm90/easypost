@@ -39,7 +39,7 @@ const fastnet: Provider = {
 };
 
 function fakeTab() {
-    return { location: { href: '' }, close: vi.fn() };
+    return { location: { href: '' }, close: vi.fn(), opener: window as unknown };
 }
 
 beforeEach(() => {
@@ -67,7 +67,9 @@ it('opens the tab before the auth-url request settles, so the user gesture is no
     await startOAuthConnect(fastnet, {});
 
     expect(order).toEqual(['open', 'post']);
-    expect(open).toHaveBeenCalledWith('', '_blank', 'noopener');
+    // `noopener` in the features string makes window.open() return null even though the tab opens, which reads as a popup block and strands an about:blank tab. The opener is severed on the handle instead.
+    expect(open).toHaveBeenCalledWith('', '_blank');
+    expect(tab.opener).toBeNull();
     expect(tab.location.href).toBe('https://fastnet.example/login');
 });
 

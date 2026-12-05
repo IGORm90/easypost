@@ -42,11 +42,14 @@ export function useChannelConnect() {
      * failed: a stranded `about:blank` tab is worse than no tab.
      */
     async function startOAuthConnect(provider: Provider, params: Record<string, unknown>): Promise<void> {
-        const tab = window.open('', '_blank', 'noopener');
+        // No `noopener` feature here: it makes window.open() return null even when the tab opened, which looked like a popup block and left a stranded about:blank tab. The opener is severed on the handle instead, before the tab ever loads a third-party page.
+        const tab = window.open('', '_blank');
 
         if (!tab) {
             throw new PopupBlockedError();
         }
+
+        tab.opener = null;
 
         let response;
 
