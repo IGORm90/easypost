@@ -5,6 +5,7 @@ namespace App\Http\Controllers\Api;
 use App\Http\Controllers\Controller;
 use App\Http\Requests\UpdateLocaleRequest;
 use App\Http\Requests\UpdateProfileRequest;
+use App\Http\Requests\UpdateTimezoneRequest;
 use App\Http\Resources\UserResource;
 use App\Models\User;
 use App\Services\Account\ProfileService;
@@ -31,6 +32,16 @@ class ProfileController extends Controller
         $user = $request->user();
 
         $user = $this->profile->updateLocale($user, $request->validated('locale'));
+
+        return response()->json(['user' => new UserResource($user)]);
+    }
+
+    public function updateTimezone(UpdateTimezoneRequest $request): JsonResponse
+    {
+        /** @var User $user */
+        $user = $request->user();
+
+        $user = $this->profile->updateTimezone($user, $request->validated('timezone'));
 
         return response()->json(['user' => new UserResource($user)]);
     }

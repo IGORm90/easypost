@@ -36,6 +36,19 @@ class ProfileService
     }
 
     /**
+     * Changes only the display time zone, leaving every other profile
+     * field alone — the sidebar clock's save path (PUT /api/profile/timezone).
+     * Already-scheduled posts keep their UTC instant; only how it is shown
+     * and entered changes.
+     */
+    public function updateTimezone(User $user, string $timezone): User
+    {
+        $user->update(['timezone' => $timezone]);
+
+        return $user;
+    }
+
+    /**
      * Generates a new cryptographically random API key, stores only its
      * SHA-256 hash, and returns the plaintext — the one and only time it
      * is ever available, to caller or to us. See task-10-report.md for why

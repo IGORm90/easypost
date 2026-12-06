@@ -114,3 +114,20 @@ it('ignores privileged attributes sent by the caller during registration', funct
     $res->assertJsonMissingPath('user.is_superadmin')
         ->assertJsonMissingPath('user.api_key');
 });
+
+it('stores the time zone the visitor registered in', function () {
+    $res = $this->postJson('/api/auth/register', [
+        'name' => 'Ann', 'email' => 'ann@example.com', 'password' => 'secret1234', 'timezone' => 'Asia/Tbilisi',
+    ])->assertCreated();
+
+    $res->assertJsonPath('user.timezone', 'Asia/Tbilisi');
+    expect(User::firstWhere('email', 'ann@example.com')->timezone)->toBe('Asia/Tbilisi');
+});
+
+it('rejects a registration time zone that is not an IANA identifier', function () {
+    $this->postJson('/api/auth/register', [
+        'name' => 'Ann', 'email' => 'ann@example.com', 'password' => 'secret1234', 'timezone' => 'Mars/Olympus',
+    ])->assertStatus(422)->assertJsonValidationErrors('timezone');
+
+    expect(User::firstWhere('email', 'ann@example.com'))->toBeNull();
+});

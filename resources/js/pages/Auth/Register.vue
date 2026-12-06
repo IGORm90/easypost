@@ -25,7 +25,7 @@ async function submit(): Promise<void> {
     loading.value = true;
 
     try {
-        await api.post('/auth/register', { ...form, locale: locale.value });
+        await api.post('/auth/register', { ...form, locale: locale.value, timezone: Intl.DateTimeFormat().resolvedOptions().timeZone });
         done.value = true;
     } catch (e) {
         if (isAxiosError(e) && e.response?.status === 422) {

@@ -109,6 +109,7 @@ Route::middleware('auth:sanctum')->group(function () {
 Route::middleware('auth:sanctum')->group(function () {
     Route::put('profile', [ProfileController::class, 'update']);
     Route::put('profile/locale', [ProfileController::class, 'updateLocale']);
+    Route::put('profile/timezone', [ProfileController::class, 'updateTimezone']);
     Route::post('profile/api-key/rotate', [ProfileController::class, 'rotateApiKey'])
         ->middleware('deny_while_impersonating');
 

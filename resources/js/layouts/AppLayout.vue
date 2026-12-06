@@ -4,6 +4,7 @@ import { useI18n } from 'vue-i18n';
 import { useRoute } from 'vue-router';
 import ThemeToggle from '../components/ui/ThemeToggle.vue';
 import LanguageSwitcher from '../components/LanguageSwitcher.vue';
+import TimezoneClock from '../components/TimezoneClock.vue';
 import OrganizationSwitcher from '../components/OrganizationSwitcher.vue';
 import LimitToast from '../components/ui/LimitToast.vue';
 import ImpersonationBanner from '../components/admin/ImpersonationBanner.vue';
@@ -137,7 +138,8 @@ const initials = computed(() =>
                     </router-link>
                     <MonitoringLinks :link-class="NAV_LINK_CLASS" />
                 </div>
-                <div class="mt-auto px-2.5 pb-3">
+                <div class="mt-auto flex flex-col gap-2 px-2.5 pb-3">
+                    <TimezoneClock tone="nav" />
                     <LanguageSwitcher tone="nav" />
                 </div>
                 <div v-if="auth.user" class="flex items-center gap-2.5 border-t border-nav-border px-2.5 pt-3">
@@ -227,7 +229,8 @@ const initials = computed(() =>
                         </router-link>
                         <MonitoringLinks :link-class="NAV_LINK_CLASS" />
                     </div>
-                    <div class="mt-3 px-2.5">
+                    <div class="mt-3 flex flex-col gap-2 px-2.5">
+                        <TimezoneClock tone="nav" />
                         <LanguageSwitcher tone="nav" />
                     </div>
                     <div v-if="auth.user" class="mt-3 flex items-center gap-2.5 border-t border-nav-border px-2.5 pt-3">

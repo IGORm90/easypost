@@ -4,6 +4,7 @@ import { nextTick, reactive } from 'vue';
 import AppLayout from '../AppLayout.vue';
 import { useAuthStore } from '../../stores/auth';
 import LanguageSwitcher from '../../components/LanguageSwitcher.vue';
+import TimezoneClock from '../../components/TimezoneClock.vue';
 
 const route = reactive<{ name: string; meta: { navSection?: string } }>({ name: 'home', meta: {} });
 
@@ -35,6 +36,7 @@ function mountLayout({ superadmin = false } = {}) {
                 OrganizationSwitcher: true,
                 ThemeToggle: true,
                 LanguageSwitcher: true,
+                TimezoneClock: true,
                 LimitToast: true,
                 ImpersonationBanner: true,
             },
@@ -280,4 +282,10 @@ it('offers the language switcher in both the desktop sidebar and the phone drawe
     const wrapper = mountLayout();
 
     expect(wrapper.findAllComponents(LanguageSwitcher)).toHaveLength(2);
+});
+
+it('offers the time zone clock in both the desktop sidebar and the phone drawer', () => {
+    const wrapper = mountLayout();
+
+    expect(wrapper.findAllComponents(TimezoneClock)).toHaveLength(2);
 });

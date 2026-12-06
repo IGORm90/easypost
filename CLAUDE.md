@@ -25,6 +25,14 @@ Deeper references, per area:
 
 ## Working agreements
 
+- **Never delete or reset local data — it is the user's working data.** Do not run `migrate:fresh`,
+  `db:wipe`, `migrate:rollback`, `make seed` over existing data, `docker compose down -v`, or delete
+  rows/volumes (Postgres, Redis, MinIO) in the dev stack. Run tests only against `app_test`, and before
+  any test run that could touch the database, confirm which database it will use. If a step would
+  wipe data, stop and ask first.
+- **TEMPORARY — the app is in development and has no real users.** Do not write data migrations,
+  backfills, banners or compatibility code for existing rows: there are none worth preserving.
+  Change the schema and defaults directly. Remove this rule when the app goes live.
 - **All work happens on `main`.** Do not create feature branches or worktrees; commit straight to
   `main` (still only after the user says so). If you find yourself on another branch, say so and
   ask before switching or merging.

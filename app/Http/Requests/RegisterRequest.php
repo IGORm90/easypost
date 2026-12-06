@@ -11,7 +11,7 @@ use Illuminate\Validation\Rules\Password;
 /**
  * Validates POST /api/auth/register.
  *
- * Only {name, email, password, locale} are ever read via `validated()`, so a caller
+ * Only {name, email, password, locale, timezone} are ever read via `validated()`, so a caller
  * that also posts `is_superadmin`, `api_key`, `email_verified_at` or any
  * other column has those fields silently dropped — mass-assignment
  * protection against privilege escalation at registration.
@@ -56,6 +56,11 @@ class RegisterRequest extends FormRequest
             // column keeps its default. Without it, a Russian-speaking visitor
             // landed on an English interface after their first login.
             'locale' => ['sometimes', 'string', Rule::in(SetLocale::SUPPORTED)],
+            // The IANA zone the visitor's browser reported. Optional: absent,
+            // the column keeps its 'UTC' default. Without it, a post
+            // scheduled for 12:00 in Tbilisi was stored as 12:00 UTC and went
+            // out at 16:00 local time.
+            'timezone' => ['sometimes', 'string', 'timezone:all'],
         ];
     }
 }

@@ -83,3 +83,17 @@ it('registers the account in the language the visitor is looking at', async () =
 
     expect(post).toHaveBeenCalledWith('/auth/register', expect.objectContaining({ locale: 'en' }));
 });
+
+it('registers the account in the time zone the browser reports', async () => {
+    get.mockResolvedValue({ data: { enabled: true } });
+    post.mockResolvedValue({ data: {} });
+    const spy = vi.spyOn(Intl.DateTimeFormat.prototype, 'resolvedOptions').mockReturnValue({ timeZone: 'Asia/Tbilisi' } as Intl.ResolvedDateTimeFormatOptions);
+    const wrapper = mountRegister();
+    await flushPromises();
+
+    await wrapper.get('form').trigger('submit');
+    await flushPromises();
+    spy.mockRestore();
+
+    expect(post).toHaveBeenCalledWith('/auth/register', expect.objectContaining({ timezone: 'Asia/Tbilisi' }));
+});
