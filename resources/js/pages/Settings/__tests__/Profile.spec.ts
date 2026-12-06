@@ -46,6 +46,15 @@ it('lists the interface languages under their own names', async () => {
     expect(w.get('#profile-locale').findAll('option').map((option) => option.text())).toEqual(['Русский', 'English']);
 });
 
+it('offers one time zone per UTC offset, labelled with offset, local time and region', async () => {
+    const w = await mountPage();
+    const labels = w.get('#profile-timezone').findAll('option').map((option) => option.text());
+
+    expect(labels.some((label) => label.endsWith(' UTC'))).toBe(true);
+    expect(labels.every((label) => /^UTC[+-]\d{2}:\d{2} \d{2}:\d{2} \S+$/.test(label))).toBe(true);
+    expect(new Set(labels.map((label) => label.split(' ')[0])).size).toBe(labels.length);
+});
+
 it('applies the saved language to the screen and remembers it on this device', async () => {
     localStorage.clear();
     setLocale('en');
@@ -58,4 +67,79 @@ it('applies the saved language to the screen and remembers it on this device', a
 
     expect(i18n.global.locale.value).toBe('ru');
     expect(localStorage.getItem('easypost.locale')).toBe('ru');
+});
+
+function dialog(): HTMLElement | null {
+    return document.body.querySelector('[role="dialog"]');
+}
+
+function dialogButton(label: string): HTMLButtonElement {
+    const button = [...dialog()!.querySelectorAll('button')].find((b) => b.textContent?.trim() === label);
+
+    return button as HTMLButtonElement;
+}
+
+it('saves straight away when the time zone was not touched', async () => {
+    setLocale('en');
+    const w = await mountPage();
+    vi.mocked(api.put).mockReset();
+    vi.mocked(api.put).mockResolvedValue({ data: { user: useAuthStore().user } });
+
+    await w.get('#profile-name').setValue('Igor');
+    await w.get('form').trigger('submit');
+    await flushPromises();
+
+    expect(dialog()).toBeNull();
+    expect(api.put).toHaveBeenCalledTimes(1);
+    w.unmount();
+});
+
+it('asks for confirmation before changing the time zone, and says posts will not move', async () => {
+    setLocale('en');
+    const w = await mountPage();
+    vi.mocked(api.put).mockReset();
+
+    await w.get('#profile-timezone').setValue('Asia/Dubai');
+    await w.get('form').trigger('submit');
+    await flushPromises();
+
+    expect(dialog()).not.toBeNull();
+    expect(dialog()!.textContent).toContain('Scheduled posts will not move');
+    expect(api.put).not.toHaveBeenCalled();
+    w.unmount();
+});
+
+it('saves the new time zone only after the user confirms', async () => {
+    setLocale('en');
+    const w = await mountPage();
+    vi.mocked(api.put).mockReset();
+    vi.mocked(api.put).mockResolvedValue({ data: { user: { ...useAuthStore().user, timezone: 'Asia/Dubai' } } });
+
+    await w.get('#profile-timezone').setValue('Asia/Dubai');
+    await w.get('form').trigger('submit');
+    await flushPromises();
+    dialogButton('Change time zone').click();
+    await flushPromises();
+
+    expect(api.put).toHaveBeenCalledWith('/profile', expect.objectContaining({ timezone: 'Asia/Dubai' }));
+    expect(useAuthStore().user?.timezone).toBe('Asia/Dubai');
+    expect(dialog()).toBeNull();
+    w.unmount();
+});
+
+it('saves nothing when the user cancels the confirmation', async () => {
+    setLocale('en');
+    const w = await mountPage();
+    vi.mocked(api.put).mockReset();
+
+    await w.get('#profile-timezone').setValue('Asia/Dubai');
+    await w.get('form').trigger('submit');
+    await flushPromises();
+    dialogButton('Cancel').click();
+    await flushPromises();
+
+    expect(api.put).not.toHaveBeenCalled();
+    expect(useAuthStore().user?.timezone).toBe('UTC');
+    expect(dialog()).toBeNull();
+    w.unmount();
 });

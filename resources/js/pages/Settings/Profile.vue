@@ -5,10 +5,12 @@ import { isAxiosError } from 'axios';
 import AppLayout from '../../layouts/AppLayout.vue';
 import Input from '../../components/ui/Input.vue';
 import Button from '../../components/ui/Button.vue';
+import Modal from '../../components/ui/Modal.vue';
 import PlanUsagePanel from '../../components/billing/PlanUsagePanel.vue';
 import { api } from '../../api/client';
 import { useAuthStore } from '../../stores/auth';
 import { LOCALE_NAMES, SUPPORTED_LOCALES, applyUserLocale } from '../../i18n';
+import { timezoneOptions } from '../../utils/timezoneOptions';
 
 const { t } = useI18n();
 const auth = useAuthStore();
@@ -37,19 +39,34 @@ onMounted(() => {
     }
 });
 
-// Falls back to a short curated list when the browser doesn't support
-// Intl.supportedValuesOf (older Safari) — either way the user's current
-// value is always present so the <select> never silently drops it.
-const FALLBACK_ZONES = ['UTC', 'Europe/Moscow', 'Europe/London', 'America/New_York', 'America/Los_Angeles', 'Asia/Tokyo', 'Asia/Almaty'];
+// One option per UTC offset (see timezoneOptions); the user's current zone is
+// always among them, so the <select> never silently drops it. Times are read
+// once when the page opens — this select is not a clock.
+const timezones = computed(() => timezoneOptions(new Date(), form.timezone));
 
-const timezones = computed<string[]>(() => {
-    const supportedValuesOf = (Intl as unknown as { supportedValuesOf?: (key: string) => string[] }).supportedValuesOf;
-    const zones = supportedValuesOf ? supportedValuesOf('timeZone') : FALLBACK_ZONES;
+const confirmingTimezone = ref(false);
 
-    return zones.includes(form.timezone) ? zones : [form.timezone, ...zones];
-});
+/**
+ * A changed time zone is confirmed first: it re-renders every date in the app
+ * and moves the next run of recurring posts, so it must not ride along with an
+ * unrelated save. Any other edit saves straight away.
+ */
+function submit(): Promise<void> | void {
+    if (auth.user && form.timezone !== auth.user.timezone) {
+        confirmingTimezone.value = true;
 
-async function submit(): Promise<void> {
+        return;
+    }
+
+    return save();
+}
+
+async function confirmTimezone(): Promise<void> {
+    confirmingTimezone.value = false;
+    await save();
+}
+
+async function save(): Promise<void> {
     errors.value = {};
     saving.value = false;
     saved.value = false;
@@ -115,7 +132,7 @@ async function copyApiKey(): Promise<void> {
                             <span class="truncate text-[13px] text-muted">{{ auth.user?.email }}</span>
                         </div>
                     </div>
-                    <form class="flex flex-col gap-4" @submit.prevent="submit">
+                    <form class="flex flex-col gap-4" @submit.prevent="submit()">
                         <Input
                             id="profile-name"
                             v-model="form.name"
@@ -134,7 +151,7 @@ async function copyApiKey(): Promise<void> {
                                     v-model="form.timezone"
                                     class="rounded-xl border border-border-strong bg-surface px-3 py-2.5 text-sm text-text focus:outline-none focus:ring-2 focus:ring-primary"
                                 >
-                                    <option v-for="zone in timezones" :key="zone" :value="zone">{{ zone }}</option>
+                                    <option v-for="option in timezones" :key="option.zone" :value="option.zone">{{ option.label }}</option>
                                 </select>
                                 <p v-if="errors.timezone?.[0]" class="text-xs text-danger">{{ errors.timezone[0] }}</p>
                             </div>
@@ -167,6 +184,14 @@ async function copyApiKey(): Promise<void> {
                             <p v-if="saved" role="status" class="text-[13px] text-success">{{ t('settings.profile.saved') }}</p>
                         </div>
                     </form>
+
+                    <Modal :open="confirmingTimezone" :title="t('settings.profile.timezoneConfirm.title')" @close="confirmingTimezone = false">
+                        <p class="text-sm leading-relaxed text-text">{{ t('settings.profile.timezoneConfirm.message', { tz: form.timezone }) }}</p>
+                        <div class="mt-5 flex justify-end gap-2">
+                            <Button variant="secondary" @click="confirmingTimezone = false">{{ t('settings.profile.timezoneConfirm.cancel') }}</Button>
+                            <Button variant="primary" @click="confirmTimezone">{{ t('settings.profile.timezoneConfirm.confirm') }}</Button>
+                        </div>
+                    </Modal>
                 </section>
 
                 <div data-test="profile-side" class="flex min-w-[300px] flex-[2_1_340px] flex-col gap-5">
