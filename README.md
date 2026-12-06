@@ -106,7 +106,7 @@ purpose:
 
 | Variable | Purpose |
 |---|---|
-| `SESSION_DRIVER`, `SESSION_LIFETIME`, `SESSION_ENCRYPT`, `SESSION_DOMAIN` | The SPA authenticates via Sanctum's stateful-SPA cookie session, not API tokens. |
+| `SESSION_DRIVER`, `SESSION_LIFETIME`, `SESSION_ENCRYPT`, `SESSION_DOMAIN` | The SPA authenticates via Sanctum's stateful-SPA cookie session, not API tokens. `SESSION_LIFETIME` is idle minutes and sliding: `43200` (30 days) signs a user out only after 30 days without a request. Resetting a password signs out every other session (Sanctum's `AuthenticateSession`). |
 | `SANCTUM_STATEFUL_DOMAINS` | Must include every host the SPA is served from (`localhost:8080` via nginx, `localhost:5173` via the Vite dev server) or auth requests won't be recognised as first-party. |
 | `CACHE_STORE` | Redis in dev/prod. Also where a provider caches whatever it must not re-derive per request (a dynamically-registered OAuth app's id/secret, for instance). |
 | `QUEUE_CONNECTION` | Redis, consumed by Horizon. `PublishPostJob` (the job that actually calls out to a provider) is dispatched here, delayed until `publish_date`. |
