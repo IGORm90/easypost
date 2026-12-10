@@ -1,5 +1,8 @@
 <?php
 
+use Carbon\CarbonImmutable;
+use Carbon\CarbonInterval;
+use Illuminate\Support\Collection;
 use Illuminate\Support\Str;
 
 return [
@@ -125,12 +128,24 @@ return [
     | Serializable Classes
     |--------------------------------------------------------------------------
     |
-    | This value determines the classes that can be unserialized from cache
-    | storage. By default, no PHP classes will be unserialized from your
-    | cache to prevent gadget chain attacks if your APP_KEY is leaked.
+    | The classes that may be unserialized from cache storage. `false` (the
+    | Laravel 13 default) turns every cached object into an incomplete one to
+    | stop gadget chains if the APP_KEY is leaked, but Pulse caches its card
+    | data for 5 s (Collections of stdClass rows with CarbonImmutable and
+    | CarbonInterval values), so with `false` a poll that hit that cache got
+    | an incomplete object and /livewire/update answered 500.
+    |
+    | Only inert value objects belong in this list — never a model, a job or
+    | anything with __wakeup/__destruct. PulseCacheSerializationTest pins both
+    | halves: Pulse's payload survives, a class outside the list does not.
     |
     */
 
-    'serializable_classes' => false,
+    'serializable_classes' => [
+        Collection::class,
+        stdClass::class,
+        CarbonImmutable::class,
+        CarbonInterval::class,
+    ],
 
 ];
