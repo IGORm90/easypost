@@ -99,6 +99,26 @@ export interface AuthUrlResponse {
     extra: Record<string, unknown>;
 }
 
+/** One channel a sign-in offers; `connected` marks one this organization already has. */
+export interface ChannelOption {
+    value: string;
+    label: string;
+    picture: string | null;
+    connected: boolean;
+}
+
+/**
+ * What the callback answers (200) when one sign-in offers several channels:
+ * nothing is connected yet. `selection_id` is null when the list is empty.
+ */
+export interface ChannelSelection {
+    selection_required: true;
+    selection_id: string | null;
+    options: ChannelOption[];
+}
+
+export type ConnectOutcome = { kind: 'connected'; integration: Integration } | { kind: 'selection'; selection: ChannelSelection };
+
 export interface UpdateIntegrationPayload {
     name?: string;
     group_name?: string | null;
@@ -201,6 +221,37 @@ export const useIntegrationsStore = defineStore('integrations', {
             this.replace(data);
 
             return data;
+        },
+
+        /**
+         * Like `completeCallback()`, for a provider whose answer may be a
+         * choice instead of a channel (OAuth return). Callers that only ever
+         * see manual providers keep using `completeCallback()`.
+         */
+        async finishConnect(provider: string, payload: Record<string, unknown>): Promise<ConnectOutcome> {
+            const { data } = await api.post<Integration | ChannelSelection>(`/integrations/${provider}/callback`, payload);
+
+            if ('selection_required' in data) {
+                return { kind: 'selection', selection: data };
+            }
+
+            this.replace(data);
+
+            return { kind: 'connected', integration: data };
+        },
+
+        /**
+         * Connects the ticked channels of a pending selection, all or nothing,
+         * and merges each into `list` the way a reconnect would.
+         */
+        async selectChannels(provider: string, selectionId: string, values: string[]): Promise<Integration[]> {
+            const { data } = await api.post<{ data: Integration[] }>(`/integrations/${provider}/select`, { selection_id: selectionId, values });
+
+            for (const integration of data.data) {
+                this.replace(integration);
+            }
+
+            return data.data;
         },
 
         async update(id: string, payload: UpdateIntegrationPayload): Promise<void> {

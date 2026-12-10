@@ -89,24 +89,24 @@ return [
     ],
 
     /*
-     * One Meta app serves Facebook Page, both Instagram providers and
-     * Threads, but they are configured separately: a deployment may hold
-     * review approval for one and not the others, and sharing one env
-     * pair would make that indistinguishable from a misconfiguration.
+     * Facebook Page, Instagram and Threads are configured separately: a
+     * deployment may hold review approval for one and not the others, and
+     * sharing one env pair would make that indistinguishable from a
+     * misconfiguration. `instagram` takes the INSTAGRAM app id and secret
+     * of the Meta app's "API setup with Instagram login" screen, which are
+     * NOT the Meta app's own id and secret.
      */
     'facebook_page' => [
         'client_id' => env('FACEBOOK_PAGE_CLIENT_ID'),
         'client_secret' => env('FACEBOOK_PAGE_CLIENT_SECRET'),
+        // Facebook Login for Business configuration id. When set, the login
+        // dialog uses it instead of a scope list.
+        'login_config_id' => env('FACEBOOK_PAGE_LOGIN_CONFIG_ID'),
     ],
 
     'instagram' => [
         'client_id' => env('INSTAGRAM_CLIENT_ID'),
         'client_secret' => env('INSTAGRAM_CLIENT_SECRET'),
-    ],
-
-    'instagram_standalone' => [
-        'client_id' => env('INSTAGRAM_STANDALONE_CLIENT_ID'),
-        'client_secret' => env('INSTAGRAM_STANDALONE_CLIENT_SECRET'),
     ],
 
     'meta_threads' => [

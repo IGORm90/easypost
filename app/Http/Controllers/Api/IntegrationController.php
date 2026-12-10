@@ -5,11 +5,15 @@ namespace App\Http\Controllers\Api;
 use App\Http\Controllers\Controller;
 use App\Http\Requests\ConnectIntegrationRequest;
 use App\Http\Requests\ProviderOptionsRequest;
+use App\Http\Requests\SelectChannelsRequest;
 use App\Http\Requests\UpdateIntegrationRequest;
 use App\Http\Resources\IntegrationResource;
 use App\Models\Integration;
 use App\Models\Organization;
 use App\Models\User;
+use App\Services\Integrations\ChannelSelectionService;
+use App\Services\Integrations\Exceptions\ChannelSelectionExpiredException;
+use App\Services\Integrations\Exceptions\ChannelSelectionForbiddenException;
 use App\Services\Integrations\Exceptions\InvalidOAuthStateException;
 use App\Services\Integrations\IntegrationService;
 use App\Services\Integrations\OAuthStateService;
@@ -18,8 +22,10 @@ use App\Social\Contracts\DeclaresAuthFields;
 use App\Social\Contracts\DeclaresPostSettings;
 use App\Social\Contracts\DeclaresUpdatableSettings;
 use App\Social\Contracts\ManualTokenAuth;
+use App\Social\Contracts\RequiresChannelSelection;
 use App\Social\Contracts\SocialProviderInterface;
 use App\Social\Contracts\SupportsOptions;
+use App\Social\Dto\AuthResultDto;
 use App\Social\Exceptions\ProviderAuthException;
 use App\Social\Exceptions\ProviderPermanentException;
 use App\Social\Exceptions\ProviderRateLimitException;
@@ -30,6 +36,7 @@ use App\Support\OrganizationContext;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Http\Response;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Gate;
 use Illuminate\Support\Str;
 use Symfony\Component\HttpKernel\Exception\NotFoundHttpException;
@@ -59,6 +66,7 @@ class IntegrationController extends Controller
         private readonly IntegrationService $integrations,
         private readonly OAuthStateService $states,
         private readonly ProviderAvailability $availability,
+        private readonly ChannelSelectionService $selections,
     ) {}
 
     public function providers(Request $request): JsonResponse
@@ -272,6 +280,13 @@ class IntegrationController extends Controller
             return response()->json(['message' => 'The provider is rate-limiting this request. Please try again shortly.'], Response::HTTP_TOO_MANY_REQUESTS);
         }
 
+        // A sign-in that can yield several channels creates none of them
+        // here: the user picks which to connect, and `select()` creates
+        // them. Nothing below this branch runs for such a provider.
+        if ($providerInstance instanceof RequiresChannelSelection) {
+            return $this->selectionRequired($providerInstance, $organization, $auth);
+        }
+
         $integration = $this->integrations->connect($organization, $providerInstance->identifier(), $auth);
 
         // fresh('timeSlots'), not fresh(): IntegrationResource::time_slots
@@ -282,6 +297,108 @@ class IntegrationController extends Controller
         // next Save to PUT an empty time_slots and delete every slot the
         // channel had. Reconnecting a channel must never do that.
         return response()->json(new IntegrationResource($integration->fresh('timeSlots') ?? $integration), Response::HTTP_CREATED);
+    }
+
+    /**
+     * The choices for a provider whose sign-in yields several channels.
+     * `selection_id` is null for an empty list: there is nothing to
+     * resume, and the SPA explains it instead of showing an empty picker.
+     */
+    private function selectionRequired(SocialProviderInterface&RequiresChannelSelection $provider, Organization $organization, AuthResultDto $auth): JsonResponse
+    {
+        try {
+            $channels = $provider->selectableChannels($auth);
+        } catch (ProviderAuthException|ProviderPermanentException) {
+            return response()->json(['message' => 'This channel could not be connected. Check the details and try again.'], Response::HTTP_UNPROCESSABLE_ENTITY);
+        } catch (ProviderRateLimitException) {
+            return response()->json(['message' => 'The provider is rate-limiting this request. Please try again shortly.'], Response::HTTP_TOO_MANY_REQUESTS);
+        }
+
+        $connected = $this->integrations->connectedInternalIds(
+            $organization,
+            $provider->identifier(),
+            array_map(fn (array $channel): string => $channel['value'], $channels),
+        );
+
+        return response()->json([
+            'selection_required' => true,
+            'selection_id' => $channels === [] ? null : $this->selections->begin($organization, $this->currentUser(), $provider->identifier(), $auth),
+            'options' => array_map(fn (array $channel): array => [
+                'value' => $channel['value'],
+                'label' => $channel['label'],
+                'picture' => $channel['picture'] ?? null,
+                'connected' => in_array($channel['value'], $connected, true),
+            ], $channels),
+        ]);
+    }
+
+    /**
+     * Turns the ticked choices of a finished sign-in into channels.
+     *
+     * Like `callback()`, this sits outside the `organization` middleware:
+     * the organization is the one bound to the selection when the sign-in
+     * finished. The whole set is checked before anything is written (every
+     * value was offered, the plan has room), then created in one
+     * transaction; any failure leaves the selection usable, and only a
+     * success burns it. The lock makes a double-submitted select create
+     * the set once and answer the second request with 410.
+     */
+    public function select(SelectChannelsRequest $request, string $provider): JsonResponse
+    {
+        $providerInstance = $this->resolveProvider($provider);
+        $selectionId = (string) $request->validated('selection_id');
+        /** @var list<string> $values */
+        $values = array_values(array_unique($request->validated('values')));
+
+        try {
+            return Cache::lock('integration_selection_lock:'.$selectionId, 30)->block(5, function () use ($providerInstance, $selectionId, $values): JsonResponse {
+                return $this->createSelected($providerInstance, $selectionId, $values);
+            });
+        } catch (ChannelSelectionExpiredException $e) {
+            return response()->json(['message' => $e->getMessage()], Response::HTTP_GONE);
+        } catch (ChannelSelectionForbiddenException $e) {
+            return response()->json(['message' => $e->getMessage()], Response::HTTP_FORBIDDEN);
+        }
+    }
+
+    /**
+     * @param  list<string>  $values
+     */
+    private function createSelected(SocialProviderInterface $provider, string $selectionId, array $values): JsonResponse
+    {
+        $pending = $this->selections->resolve($selectionId, $this->currentUser(), $provider->identifier());
+        $organization = $pending->organization;
+
+        // Same re-check as callback(): the restriction can change between
+        // the sign-in and the choice.
+        if (! $provider instanceof RequiresChannelSelection || ! $this->availability->isAvailable($provider, $organization->id)) {
+            throw new NotFoundHttpException('Unknown provider.');
+        }
+
+        try {
+            $offered = array_map(fn (array $channel): string => $channel['value'], $provider->selectableChannels($pending->auth));
+            $unknown = array_values(array_diff($values, $offered));
+
+            if ($unknown !== []) {
+                return response()->json(['message' => 'Some of the chosen channels are not available.', 'values' => $unknown], Response::HTTP_UNPROCESSABLE_ENTITY);
+            }
+
+            $auths = array_map(fn (string $value): AuthResultDto => $provider->channelFor($pending->auth, $value), $values);
+        } catch (ProviderAuthException|ProviderPermanentException) {
+            return response()->json(['message' => 'This channel could not be connected. Check the details and try again.'], Response::HTTP_UNPROCESSABLE_ENTITY);
+        } catch (ProviderRateLimitException) {
+            return response()->json(['message' => 'The provider is rate-limiting this request. Please try again shortly.'], Response::HTTP_TOO_MANY_REQUESTS);
+        }
+
+        $integrations = $this->integrations->connectMany($organization, $provider->identifier(), $auths);
+        $this->selections->forget($selectionId);
+
+        return response()->json([
+            'data' => array_map(
+                fn (Integration $integration): array => (new IntegrationResource($integration->fresh('timeSlots') ?? $integration))->resolve(),
+                $integrations,
+            ),
+        ], Response::HTTP_CREATED);
     }
 
     public function update(UpdateIntegrationRequest $request, string $id): JsonResponse

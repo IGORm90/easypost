@@ -245,18 +245,21 @@ your own test accounts does not wait for it; acceptance does.
 - **Facebook Page** — register at
   [developers.facebook.com](https://developers.facebook.com/apps). Request
   `pages_show_list`, `pages_manage_posts` and `pages_read_engagement`; set
-  `FACEBOOK_PAGE_CLIENT_ID`/`FACEBOOK_PAGE_CLIENT_SECRET`. The page to
-  post as is chosen in the channel's settings after connecting; only the
-  long-lived user token is stored, and the page token is fetched at
-  publish time.
-- **Instagram (Business)** — the same Meta app, requesting `pages_show_list`
-  (to list which page's linked account to publish as), `instagram_basic` and
-  `instagram_content_publish`; the Instagram account must be linked to a
-  Facebook Page. Set
-  `INSTAGRAM_CLIENT_ID`/`INSTAGRAM_CLIENT_SECRET`.
-- **Instagram (Standalone)** — Instagram Login, for accounts with no
-  Facebook Page. Set
-  `INSTAGRAM_STANDALONE_CLIENT_ID`/`INSTAGRAM_STANDALONE_CLIENT_SECRET`.
+  `FACEBOOK_PAGE_CLIENT_ID`/`FACEBOOK_PAGE_CLIENT_SECRET`. If the app uses
+  Facebook Login for Business, create a configuration (user access token,
+  asset type Pages, the three permissions above) and set its id as
+  `FACEBOOK_PAGE_LOGIN_CONFIG_ID`: the dialog then takes `config_id` instead
+  of a scope list. A channel is one page: after signing in you tick the
+  pages to connect (only pages you can publish to are offered), and each
+  stores its own page token, which does not expire.
+- **Instagram** — Instagram Login: in the Meta app add the Instagram use
+  case, choose **API setup with Instagram login**, and request
+  `instagram_business_basic` and `instagram_business_content_publish`. Set
+  `INSTAGRAM_CLIENT_ID`/`INSTAGRAM_CLIENT_SECRET` to the **Instagram** app id
+  and secret shown on that screen — they are not the Meta app's own id and
+  secret. The account must be a professional (Business or Creator) one; no
+  Facebook Page is needed. Images must be JPEG; a single video is published
+  as a reel. `INSTAGRAM_STANDALONE_*` no longer exists.
 - **Threads** — the Threads API product on a Meta app, scopes
   `threads_basic` and `threads_content_publish`; set
   `META_THREADS_CLIENT_ID`/`META_THREADS_CLIENT_SECRET`.

@@ -148,6 +148,54 @@ class IntegrationService
     }
 
     /**
+     * Connects several channels from one sign-in, all or nothing: the whole
+     * set runs in one transaction, so when the plan limit is reached part
+     * way through, the channels saved before it are rolled back with it.
+     * `connect()` already re-counts under the organization lock for each
+     * new channel, which makes the set as a whole obey the limit with no
+     * second counting path.
+     *
+     * @param  list<AuthResultDto>  $auths
+     * @return list<Integration>
+     */
+    public function connectMany(Organization $org, string $providerIdentifier, array $auths): array
+    {
+        return DB::transaction(function () use ($org, $providerIdentifier, $auths): array {
+            $integrations = [];
+
+            foreach ($auths as $auth) {
+                $integrations[] = $this->connect($org, $providerIdentifier, $auth);
+            }
+
+            return $integrations;
+        });
+    }
+
+    /**
+     * Which of $internalIds this organization already has as LIVE channels
+     * of the provider. Soft-deleted rows do not count: reconnecting those
+     * is a restore, which adds to the channel count like a new one.
+     *
+     * @param  list<string>  $internalIds
+     * @return list<string>
+     */
+    public function connectedInternalIds(Organization $org, string $providerIdentifier, array $internalIds): array
+    {
+        if ($internalIds === []) {
+            return [];
+        }
+
+        return Integration::query()
+            ->withoutGlobalScope('organization')
+            ->where('organization_id', $org->id)
+            ->where('provider_identifier', $providerIdentifier)
+            ->whereIn('internal_id', $internalIds)
+            ->pluck('internal_id')
+            ->map(fn ($id): string => (string) $id)
+            ->all();
+    }
+
+    /**
      * Updates display/organizational metadata (never `token`,
      * `refresh_token`, or anything OAuth-identity-related — those are
      * only ever written by `connect()`/`SupportsRefresh::refresh()`) and,

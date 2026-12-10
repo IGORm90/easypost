@@ -90,3 +90,113 @@ it('completes the callback normally when the pending record is fresh', async () 
     expect(post).toHaveBeenCalledWith('/integrations/fake/callback', { state: 'the-state' });
     expect(w.text()).toContain('Release notes');
 });
+
+// --- choosing channels after the sign-in ------------------------------------
+//
+// One sign-in can offer several channels (a Facebook login owns many pages).
+// The callback then answers 200 `selection_required` instead of a channel,
+// and nothing is connected until the user ticks some and confirms.
+
+const selectionResponse = {
+    selection_required: true,
+    selection_id: 'sel-1',
+    options: [
+        { value: 'p1', label: 'Page One', picture: null, connected: false },
+        { value: 'p2', label: 'Page Two', picture: 'https://cdn.test/p2.jpg', connected: true },
+    ],
+};
+
+it('lists the offered channels as labelled checkboxes instead of connecting', async () => {
+    post.mockResolvedValueOnce({ data: selectionResponse });
+
+    const w = await mountAt({ state: 'the-state' });
+
+    const boxes = w.findAll('input[type="checkbox"]');
+    expect(boxes).toHaveLength(2);
+    expect(w.find('label').text()).toContain('Page One');
+    expect(w.text()).toContain('Page Two');
+    // The already-connected page says so in words, not by colour alone.
+    expect(w.text()).toContain('Already connected');
+    expect(post).toHaveBeenCalledTimes(1);
+});
+
+it('keeps the confirm button off until something is ticked', async () => {
+    post.mockResolvedValueOnce({ data: selectionResponse });
+
+    const w = await mountAt({ state: 'the-state' });
+
+    const confirm = () => w.find('button[data-test="confirm-selection"]');
+    expect(confirm().attributes('disabled')).toBeDefined();
+
+    await w.findAll('input[type="checkbox"]')[0].setValue(true);
+
+    expect(confirm().attributes('disabled')).toBeUndefined();
+});
+
+it('posts the ticked values with the selection id and reports how many channels were connected', async () => {
+    post.mockResolvedValueOnce({ data: selectionResponse });
+    post.mockResolvedValueOnce({
+        data: { data: [{ id: 'i-1', name: 'Page One' }, { id: 'i-2', name: 'Page Two' }] },
+    });
+
+    const w = await mountAt({ state: 'the-state' });
+    await w.findAll('input[type="checkbox"]')[0].setValue(true);
+    await w.findAll('input[type="checkbox"]')[1].setValue(true);
+    await w.find('button[data-test="confirm-selection"]').trigger('click');
+    await flushPromises();
+
+    expect(post).toHaveBeenLastCalledWith('/integrations/fake/select', { selection_id: 'sel-1', values: ['p1', 'p2'] });
+    expect(w.find('input[type="checkbox"]').exists()).toBe(false);
+    expect(w.find('[role="status"]').text()).toContain('2');
+    expect(w.text()).toContain('Back to channels');
+});
+
+it('explains an empty list instead of showing an empty picker', async () => {
+    post.mockResolvedValueOnce({ data: { selection_required: true, selection_id: null, options: [] } });
+
+    const w = await mountAt({ state: 'the-state' });
+
+    expect(w.find('input[type="checkbox"]').exists()).toBe(false);
+    expect(w.find('[role="alert"]').text()).toContain('no channels');
+    expect(w.text()).toContain('Back to channels');
+});
+
+it('tells the user to start again when the selection expired (410)', async () => {
+    post.mockResolvedValueOnce({ data: selectionResponse });
+    post.mockRejectedValueOnce({ isAxiosError: true, response: { status: 410, data: { message: 'raw server text' } } });
+
+    const w = await mountAt({ state: 'the-state' });
+    await w.findAll('input[type="checkbox"]')[0].setValue(true);
+    await w.find('button[data-test="confirm-selection"]').trigger('click');
+    await flushPromises();
+
+    expect(w.find('[role="alert"]').text()).toContain('expired');
+    expect(w.text()).not.toContain('raw server text');
+    expect(w.find('input[type="checkbox"]').exists()).toBe(false);
+});
+
+it('keeps the picker open after a 402 so the user can untick, without a local error line', async () => {
+    post.mockResolvedValueOnce({ data: selectionResponse });
+    post.mockRejectedValueOnce({ isAxiosError: true, response: { status: 402, data: { message: 'limit reached' } } });
+
+    const w = await mountAt({ state: 'the-state' });
+    await w.findAll('input[type="checkbox"]')[0].setValue(true);
+    await w.find('button[data-test="confirm-selection"]').trigger('click');
+    await flushPromises();
+
+    expect(w.find('[role="alert"]').exists()).toBe(false);
+    expect(w.findAll('input[type="checkbox"]')).toHaveLength(2);
+});
+
+it('keeps the picker open after a 422 and says some channels are unavailable', async () => {
+    post.mockResolvedValueOnce({ data: selectionResponse });
+    post.mockRejectedValueOnce({ isAxiosError: true, response: { status: 422, data: { values: ['p1'] } } });
+
+    const w = await mountAt({ state: 'the-state' });
+    await w.findAll('input[type="checkbox"]')[0].setValue(true);
+    await w.find('button[data-test="confirm-selection"]').trigger('click');
+    await flushPromises();
+
+    expect(w.find('[role="alert"]').text()).toContain('no longer available');
+    expect(w.findAll('input[type="checkbox"]')).toHaveLength(2);
+});

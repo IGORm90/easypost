@@ -3,10 +3,8 @@
 namespace App\Social\Providers;
 
 use App\Models\Integration;
-use App\Social\Contracts\DeclaresUpdatableSettings;
 use App\Social\Contracts\ReportsConfiguration;
 use App\Social\Contracts\SocialProviderInterface;
-use App\Social\Contracts\SupportsOptions;
 use App\Social\Contracts\SupportsRefresh;
 use App\Social\Dto\AuthResultDto;
 use App\Social\Dto\AuthUrlDto;
@@ -15,31 +13,35 @@ use App\Social\Dto\PostPayloadDto;
 use App\Social\Dto\PostResultDto;
 use App\Social\Dto\ProviderCapabilities;
 use App\Social\Exceptions\ProviderAuthException;
+use App\Social\Exceptions\ProviderException;
 use App\Social\Exceptions\ProviderPermanentException;
-use App\Social\Exceptions\UnknownProviderOptionException;
 use Carbon\CarbonImmutable;
 use Illuminate\Http\Client\Response;
 
 /**
- * Instagram (Business) adapter. OAuth 2.0 against ONE Meta app
- * registered by the operator (config('services.instagram')) —
- * deliberately NOT ManualTokenAuth and NOT DeclaresAuthFields, so `GET
- * /api/providers` reports `auth_type: 'oauth'` with an empty
- * `auth_fields`, which is what lets the SPA's fast-connect branch skip
- * the connect modal entirely (Channels/Index.vue::beginConnect()).
+ * Instagram adapter on Instagram Login (docs/adr/0002): one sign-in is one
+ * professional account. There is no Facebook Page in between, no account
+ * picker and no per-channel setting — the account that signed in is the
+ * channel. OAuth 2.0 against ONE Instagram app registered by the operator
+ * (config('services.instagram')); its id and secret are the Instagram app's,
+ * NOT the Meta app's — they live on a different screen of the same console.
+ * Deliberately NOT ManualTokenAuth and NOT DeclaresAuthFields, so `GET
+ * /api/providers` reports `auth_type: 'oauth'` with an empty `auth_fields`,
+ * which is what lets the SPA's fast-connect branch skip the connect modal
+ * entirely (Channels/Index.vue::beginConnect()).
  *
- * Depends on a Facebook Page (README's "Obtaining credentials" section):
- * an Instagram Business account only exists in the Graph API attached to
- * a Facebook Page, so this provider authenticates exactly like
- * FacebookPageProvider — same dialog, same long-lived-token exchange —
- * requesting `pages_show_list` in addition to Instagram's own scopes
- * purely to enumerate the pages an account picker needs.
+ * No PKCE: Instagram Login documents none, unlike the Facebook dialog. The
+ * redirect appends `#_` to `code`; a browser never sends the fragment, but
+ * the SPA reads the whole query, so it is trimmed here rather than trusted
+ * to have been stripped.
  *
- * `ig_user_id` is a per-CHANNEL setting (DeclaresUpdatableSettings): the
- * Instagram Business Account id chosen from `SupportsOptions::
- * options('accounts')`, which lists every page's LINKED Instagram
- * account, not the pages themselves — a page without one linked is
- * simply not offered as a choice.
+ * Token strategy: the code buys a short-lived token (about an hour) that
+ * must be swapped at once for the long-lived one (60 days). That token is
+ * renewed — not re-exchanged — through `refresh_access_token`, which Meta
+ * only honours for tokens at least 24 hours old and not yet expired, so the
+ * scheduled refresh window (`publishing.token_refresh_window_days`) is what
+ * keeps a channel alive. The Instagram host is `graph.instagram.com`, not
+ * `graph.facebook.com`; both token endpoints on it are unversioned.
  *
  * Publishing (PublishesViaMetaContainers): this network never accepts an
  * upload — every post starts as a container built from
@@ -48,13 +50,19 @@ use Illuminate\Http\Client\Response;
  * the caption the container also needs, so the whole two-call sequence
  * lives inside post(). `requiresMedia: true` on capabilities() reflects
  * a hard Graph API rule, not a preference: Instagram refuses to publish
- * a container with no image/video at all.
+ * a container with no image/video at all. Only JPEG is accepted for
+ * images: the API rejects PNG, and declaring it would let a post pass
+ * validation and fail at publish time.
  */
-class InstagramProvider implements DeclaresUpdatableSettings, ReportsConfiguration, SocialProviderInterface, SupportsOptions, SupportsRefresh
+class InstagramProvider implements ReportsConfiguration, SocialProviderInterface, SupportsRefresh
 {
-    use BoundsHttpTimeouts, PublishesViaMetaContainers, UsesMetaGraph, UsesOAuth2Pkce;
+    use BoundsHttpTimeouts, PublishesViaMetaContainers, UsesMetaGraph;
 
-    private const string SCOPES = 'pages_show_list,instagram_basic,instagram_content_publish';
+    private const string SCOPES = 'instagram_business_basic,instagram_business_content_publish';
+
+    private const string AUTHORIZE_URL = 'https://www.instagram.com/oauth/authorize';
+
+    private const string CODE_EXCHANGE_URL = 'https://api.instagram.com/oauth/access_token';
 
     public function identifier(): string
     {
@@ -74,7 +82,7 @@ class InstagramProvider implements DeclaresUpdatableSettings, ReportsConfigurati
             maxVideos: 1,
             supportsThreads: false,
             supportsScheduling: false,
-            allowedMimeTypes: ['image/jpeg', 'image/png', 'video/mp4'],
+            allowedMimeTypes: ['image/jpeg', 'video/mp4'],
             maxFileSizeBytes: 100_000_000,
             allowsMixedMedia: false,
             maxThreadLength: 1,
@@ -89,19 +97,15 @@ class InstagramProvider implements DeclaresUpdatableSettings, ReportsConfigurati
      */
     public function generateAuthUrl(string $state, string $redirectUri, array $params = []): AuthUrlDto
     {
-        $verifier = $this->pkceVerifier();
-
         $query = http_build_query([
             'client_id' => $this->requireConfig('client_id'),
             'redirect_uri' => $redirectUri,
             'state' => $state,
             'response_type' => 'code',
             'scope' => self::SCOPES,
-            'code_challenge' => $this->pkceChallenge($verifier),
-            'code_challenge_method' => 'S256',
         ]);
 
-        return new AuthUrlDto(url: $this->facebookDialogUrl().'?'.$query, extra: ['code_verifier' => $verifier]);
+        return new AuthUrlDto(url: self::AUTHORIZE_URL.'?'.$query);
     }
 
     /**
@@ -111,30 +115,69 @@ class InstagramProvider implements DeclaresUpdatableSettings, ReportsConfigurati
     {
         $code = $params['code'] ?? null;
 
+        if (is_string($code)) {
+            $code = str_ends_with($code, '#_') ? substr($code, 0, -2) : $code;
+        }
+
         if (! is_string($code) || $code === '') {
             throw new ProviderAuthException("{$this->name()} did not return an authorization code.");
         }
 
-        $verifier = $params['code_verifier'] ?? null;
-
         $body = $this->call(
-            fn (): Response => $this->http()->get($this->graphUrl('oauth/access_token'), array_filter([
+            fn (): Response => $this->http()->asForm()->post(self::CODE_EXCHANGE_URL, [
                 'client_id' => $this->requireConfig('client_id'),
                 'client_secret' => $this->requireConfig('client_secret'),
+                'grant_type' => 'authorization_code',
                 'redirect_uri' => $redirectUri,
                 'code' => $code,
-                'code_verifier' => is_string($verifier) && $verifier !== '' ? $verifier : null,
-            ])),
+            ]),
             'exchanging the authorization code',
         );
 
-        $shortLivedToken = $body['access_token'] ?? null;
+        // Documented both flat and wrapped in a `data` array; accept either.
+        $shortLived = $body['access_token'] ?? $body['data'][0]['access_token'] ?? null;
 
-        if (! is_string($shortLivedToken) || $shortLivedToken === '') {
+        if (! is_string($shortLived) || $shortLived === '') {
             throw new ProviderAuthException("{$this->name()} did not return an access token.");
         }
 
-        return $this->authResultFromShortLivedToken($shortLivedToken);
+        $long = $this->call(
+            fn (): Response => $this->http()->get($this->tokenUrl('access_token'), [
+                'grant_type' => 'ig_exchange_token',
+                'client_secret' => $this->requireConfig('client_secret'),
+                'access_token' => $shortLived,
+            ]),
+            'exchanging the long-lived token',
+        );
+
+        $token = $long['access_token'] ?? null;
+
+        if (! is_string($token) || $token === '') {
+            throw new ProviderAuthException("{$this->name()} did not return a long-lived access token.");
+        }
+
+        $me = $this->call(
+            fn (): Response => $this->http()->get($this->graphUrl('me'), [
+                'fields' => 'user_id,username,profile_picture_url',
+                'access_token' => $token,
+            ]),
+            'fetching the account profile',
+        );
+
+        $id = $me['user_id'] ?? $me['id'] ?? null;
+        $username = $me['username'] ?? null;
+
+        if ((! is_string($id) && ! is_int($id)) || $id === '' || ! is_string($username) || $username === '') {
+            throw new ProviderAuthException("{$this->name()} did not return an account id/username.");
+        }
+
+        return new AuthResultDto(
+            internalId: (string) $id,
+            name: '@'.$username,
+            token: $token,
+            expiresAt: $this->expiryFrom($long),
+            picture: $this->nonEmptyString($me['profile_picture_url'] ?? null),
+        );
     }
 
     public function refresh(Integration $integration): AuthResultDto
@@ -145,9 +188,15 @@ class InstagramProvider implements DeclaresUpdatableSettings, ReportsConfigurati
             throw new ProviderAuthException("This {$this->name()} channel has no token; it must be reconnected.");
         }
 
-        $body = $this->exchangeForLongLivedToken($currentToken);
+        $body = $this->call(
+            fn (): Response => $this->http()->get($this->tokenUrl('refresh_access_token'), [
+                'grant_type' => 'ig_refresh_token',
+                'access_token' => $currentToken,
+            ]),
+            'renewing the long-lived token',
+        );
+
         $token = $body['access_token'] ?? null;
-        $expiresIn = $body['expires_in'] ?? null;
 
         if (! is_string($token) || $token === '') {
             throw new ProviderAuthException("{$this->name()} refused to extend the token.");
@@ -157,36 +206,9 @@ class InstagramProvider implements DeclaresUpdatableSettings, ReportsConfigurati
             internalId: (string) $integration->internal_id,
             name: (string) $integration->name,
             token: $token,
-            expiresAt: is_int($expiresIn) || is_float($expiresIn) ? CarbonImmutable::now()->addSeconds((int) $expiresIn) : null,
+            expiresAt: $this->expiryFrom($body),
+            picture: $integration->picture,
         );
-    }
-
-    /**
-     * @return array<string, list<string>>
-     */
-    public function updatableSettings(): array
-    {
-        return ['ig_user_id' => ['required', 'string']];
-    }
-
-    /**
-     * @return array<string, string>
-     */
-    public function settingOptions(): array
-    {
-        return ['ig_user_id' => 'accounts'];
-    }
-
-    /**
-     * @param  array<string, string>  $context
-     * @return array<int, array{value: string, label: string}>
-     */
-    public function options(Integration $integration, string $option, array $context = []): array
-    {
-        return match ($option) {
-            'accounts' => $this->accountOptions((string) $integration->token),
-            default => throw UnknownProviderOptionException::forOption($this->identifier(), $option),
-        };
     }
 
     /**
@@ -208,12 +230,6 @@ class InstagramProvider implements DeclaresUpdatableSettings, ReportsConfigurati
             throw new ProviderPermanentException("{$this->name()} posts cannot be attached to a previous post.");
         }
 
-        $igUserId = (string) ($integration->settings['ig_user_id'] ?? '');
-
-        if ($igUserId === '') {
-            throw new ProviderPermanentException("This {$this->name()} channel has no account selected; open its settings and choose an Instagram account.");
-        }
-
         $media = $payload->media;
 
         if ($media === []) {
@@ -224,6 +240,7 @@ class InstagramProvider implements DeclaresUpdatableSettings, ReportsConfigurati
             throw new ProviderPermanentException("{$this->name()} does not publish a post without an image or video.");
         }
 
+        $igUserId = (string) $integration->internal_id;
         $token = (string) $integration->token;
 
         $creationId = count($media) === 1
@@ -233,15 +250,17 @@ class InstagramProvider implements DeclaresUpdatableSettings, ReportsConfigurati
         $this->awaitContainer($token, $creationId);
         $releaseId = $this->publishContainer('media', $igUserId, $token, $creationId);
 
-        return [0 => new PostResultDto(releaseId: $releaseId)];
+        return [0 => new PostResultDto(releaseId: $releaseId, releaseUrl: $this->permalinkOf($token, $releaseId))];
     }
 
     private function createSingleContainer(string $igUserId, string $token, string $caption, MediaDto $media): string
     {
         $isVideo = str_starts_with($media->mimeType, 'video/');
 
+        // A single video is published as a reel: Instagram no longer takes
+        // a feed `VIDEO` container for new posts.
         $params = $isVideo
-            ? ['media_type' => 'VIDEO', 'video_url' => $this->requirePublicUrl($media), 'caption' => $caption]
+            ? ['media_type' => 'REELS', 'video_url' => $this->requirePublicUrl($media), 'caption' => $caption]
             : ['image_url' => $this->requirePublicUrl($media), 'caption' => $caption];
 
         return $this->createContainer('media', $igUserId, $token, $params);
@@ -269,85 +288,51 @@ class InstagramProvider implements DeclaresUpdatableSettings, ReportsConfigurati
     }
 
     /**
-     * @return array<int, array{value: string, label: string}>
+     * Best effort: the post is already published (a terminal state), so a
+     * failed lookup must never fail the publish — the pipeline would retry
+     * and publish a customer's post twice. The link is simply absent.
      */
-    private function accountOptions(string $userToken): array
+    private function permalinkOf(string $token, string $releaseId): ?string
     {
-        $body = $this->call(
-            fn (): Response => $this->http()->get($this->graphUrl('me/accounts'), [
-                'fields' => 'name,instagram_business_account{id,username}',
-                'access_token' => $userToken,
-            ]),
-            'listing linked Instagram accounts',
-        );
-
-        $data = $body['data'] ?? [];
-
-        if (! is_array($data)) {
-            return [];
+        try {
+            $body = $this->call(
+                fn (): Response => $this->http()->get($this->graphUrl($releaseId), ['fields' => 'permalink', 'access_token' => $token]),
+                'fetching the post permalink',
+            );
+        } catch (ProviderException) {
+            return null;
         }
 
-        $options = [];
-
-        foreach ($data as $page) {
-            $account = is_array($page) ? ($page['instagram_business_account'] ?? null) : null;
-
-            if (is_array($account) && is_string($account['id'] ?? null) && is_string($account['username'] ?? null)) {
-                $options[] = ['value' => $account['id'], 'label' => '@'.$account['username']];
-            }
-        }
-
-        return $options;
-    }
-
-    private function authResultFromShortLivedToken(string $shortLivedToken): AuthResultDto
-    {
-        $body = $this->exchangeForLongLivedToken($shortLivedToken);
-        $token = $body['access_token'] ?? null;
-        $expiresIn = $body['expires_in'] ?? null;
-
-        if (! is_string($token) || $token === '') {
-            throw new ProviderAuthException("{$this->name()} did not return a long-lived access token.");
-        }
-
-        $me = $this->call(
-            fn (): Response => $this->http()->get($this->graphUrl('me'), ['fields' => 'id,name', 'access_token' => $token]),
-            'fetching the account profile',
-        );
-
-        $id = $me['id'] ?? null;
-        $name = $me['name'] ?? null;
-
-        if (! is_string($id) || $id === '' || ! is_string($name) || $name === '') {
-            throw new ProviderAuthException("{$this->name()} did not return an account id/name.");
-        }
-
-        return new AuthResultDto(
-            internalId: $id,
-            name: $name,
-            token: $token,
-            expiresAt: is_int($expiresIn) || is_float($expiresIn) ? CarbonImmutable::now()->addSeconds((int) $expiresIn) : null,
-        );
+        return $this->nonEmptyString($body['permalink'] ?? null);
     }
 
     /**
-     * See FacebookPageProvider::exchangeForLongLivedToken() — same
-     * endpoint, same grant, same "also used to extend an
-     * already-long-lived token" duality.
-     *
-     * @return array<string, mixed>
+     * The Instagram host serves its token endpoints without a version
+     * segment, unlike the profile and publishing edges.
      */
-    private function exchangeForLongLivedToken(string $token): array
+    private function tokenUrl(string $path): string
     {
-        return $this->call(
-            fn (): Response => $this->http()->get($this->graphUrl('oauth/access_token'), [
-                'grant_type' => 'fb_exchange_token',
-                'client_id' => $this->requireConfig('client_id'),
-                'client_secret' => $this->requireConfig('client_secret'),
-                'fb_exchange_token' => $token,
-            ]),
-            'exchanging the long-lived token',
-        );
+        return 'https://'.$this->graphHost().'/'.ltrim($path, '/');
+    }
+
+    /**
+     * @param  array<string, mixed>  $body
+     */
+    private function expiryFrom(array $body): ?CarbonImmutable
+    {
+        $expiresIn = $body['expires_in'] ?? null;
+
+        return is_int($expiresIn) || is_float($expiresIn) ? CarbonImmutable::now()->addSeconds((int) $expiresIn) : null;
+    }
+
+    private function nonEmptyString(mixed $value): ?string
+    {
+        return is_string($value) && $value !== '' ? $value : null;
+    }
+
+    protected function graphHost(): string
+    {
+        return 'graph.instagram.com';
     }
 
     protected function configPrefix(): string

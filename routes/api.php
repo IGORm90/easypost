@@ -169,6 +169,7 @@ Route::middleware('auth:sanctum')->group(function () {
 
     Route::prefix('integrations')->group(function () {
         Route::post('{provider}/callback', [IntegrationController::class, 'callback']);
+        Route::post('{provider}/select', [IntegrationController::class, 'select']);
 
         Route::middleware('organization')->group(function () {
             Route::get('/', [IntegrationController::class, 'index']);

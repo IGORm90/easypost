@@ -665,7 +665,16 @@
       "errors": {
         "denied": "Access was not granted. Please try connecting the channel again.",
         "invalidState": "This connection attempt has expired or is invalid. Please try again.",
-        "generic": "Could not connect the channel. Please try again."
+        "generic": "Could not connect the channel. Please try again.",
+        "selectionExpired": "This selection has expired. Please start connecting again.",
+        "unavailable": "Some of the chosen channels are no longer available. Untick them and try again."
+      },
+      "selection": {
+        "title": "Choose channels to connect",
+        "connected": "Already connected",
+        "confirm": "Connect selected",
+        "empty": "There are no channels available for this sign-in. Check that you can publish to at least one page, then try again.",
+        "successMany": "{count} channels connected."
       }
     }
   },

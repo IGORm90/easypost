@@ -35,6 +35,13 @@ final class MetaGraphErrors implements ProviderErrorAdapter
     private const array AUTH_ERROR_SUBCODES = [190, 102, 460, 463, 467];
 
     /**
+     * @var array<int, int> Top-level error codes that mean the credential
+     *                      itself is no longer valid: OAuthException 190 (invalid or
+     *                      expired access token) and 102 (API session).
+     */
+    private const array AUTH_ERROR_CODES = [190, 102];
+
+    /**
      * @var array<int, int> Top-level error codes Meta uses for
      *                      application- and account-level rate limiting.
      */
@@ -58,6 +65,15 @@ final class MetaGraphErrors implements ProviderErrorAdapter
 
         if (is_int($subcode) && in_array($subcode, self::AUTH_ERROR_SUBCODES, true)) {
             return new ProviderAuthException("The {$this->network} API rejected the credential while {$context} (subcode {$subcode}).");
+        }
+
+        // A revoked or expired token also arrives as the top-level code
+        // alone (190 "Error validating access token"), with no subcode at
+        // all — the usual shape of a page token whose grant was removed.
+        // Mapping only subcodes left such a channel looking like a bad
+        // request instead of one that needs reconnecting.
+        if (is_int($code) && in_array($code, self::AUTH_ERROR_CODES, true)) {
+            return new ProviderAuthException("The {$this->network} API rejected the credential while {$context} (code {$code}).");
         }
 
         if (is_int($code) && in_array($code, self::RATE_LIMIT_CODES, true)) {

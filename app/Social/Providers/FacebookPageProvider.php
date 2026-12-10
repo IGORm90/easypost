@@ -3,11 +3,9 @@
 namespace App\Social\Providers;
 
 use App\Models\Integration;
-use App\Social\Contracts\DeclaresUpdatableSettings;
 use App\Social\Contracts\ReportsConfiguration;
+use App\Social\Contracts\RequiresChannelSelection;
 use App\Social\Contracts\SocialProviderInterface;
-use App\Social\Contracts\SupportsOptions;
-use App\Social\Contracts\SupportsRefresh;
 use App\Social\Dto\AuthResultDto;
 use App\Social\Dto\AuthUrlDto;
 use App\Social\Dto\MediaDto;
@@ -15,8 +13,8 @@ use App\Social\Dto\PostPayloadDto;
 use App\Social\Dto\PostResultDto;
 use App\Social\Dto\ProviderCapabilities;
 use App\Social\Exceptions\ProviderAuthException;
+use App\Social\Exceptions\ProviderException;
 use App\Social\Exceptions\ProviderPermanentException;
-use App\Social\Exceptions\UnknownProviderOptionException;
 use Carbon\CarbonImmutable;
 use Illuminate\Http\Client\Response;
 
@@ -28,33 +26,44 @@ use Illuminate\Http\Client\Response;
  * what lets the SPA's fast-connect branch skip the connect modal
  * entirely (Channels/Index.vue::beginConnect()).
  *
+ * A channel is a PAGE, not the person who signed in (docs/adr/0001):
+ * one sign-in can own many pages, so this provider implements
+ * RequiresChannelSelection and the callback creates no channel on its own.
+ * `authenticate()` returns the long-lived USER token only as the
+ * credential the choice is made with; `selectableChannels()` lists the
+ * pages the user can publish to and `channelFor()` builds the channel for
+ * each one ticked.
+ *
+ * Token strategy — the one thing worth getting right here: a PAGE token
+ * obtained from a long-lived user token has no expiry. That is the token
+ * stored as `integrations.token`, with `expiresAt = null`, so there is
+ * nothing to refresh (no SupportsRefresh): re-exchanging a long-lived user
+ * token would only hand back a token with the same ~60 day life, which is
+ * how the earlier "store the user token" design killed channels after two
+ * months. The user token itself is never stored on a channel. A revoked
+ * grant surfaces as Graph error 190/460/467 on the next publish, which
+ * MetaGraphErrors maps to ProviderAuthException — the channel is flagged
+ * for reconnection.
+ *
  * PKCE (UsesOAuth2Pkce) is not required by Facebook Login's server-side
  * flow, but is used anyway — one authorization-code flow shared across
  * every Block 5 network rather than a bespoke one for the networks that
- * happen not to need it.
- *
- * Token strategy — the one thing worth getting right here: after OAuth,
- * Meta hands back a USER token, immediately exchanged for its long-lived
- * (~60 day) form and stored as `integrations.token`. A PAGE token is
- * never stored: it is derived from the user token via `GET
- * /me/accounts` and is only as long-lived as the user token it comes
- * from, so persisting it would be a second secret nobody tracks the
- * expiry of. `post()` resolves the page token fresh on every publish
- * from `settings['page_id']` — one extra Graph call per publish, and an
- * immediate, correct reaction the moment a user revokes Page access,
- * rather than a stale secret quietly failing later.
- *
- * `page_id` is a per-CHANNEL setting (DeclaresUpdatableSettings), not a
- * per-post one: which page this Facebook login publishes to is a
- * property of the connected channel, chosen once via the settings
- * picker `SupportsOptions::options('pages')` drives, same as any other
- * "pick from a per-account list" setting in this app.
+ * happen not to need it. Whether Facebook accepts the extra parameter is
+ * only provable against the live app.
  */
-class FacebookPageProvider implements DeclaresUpdatableSettings, ReportsConfiguration, SocialProviderInterface, SupportsOptions, SupportsRefresh
+class FacebookPageProvider implements ReportsConfiguration, RequiresChannelSelection, SocialProviderInterface
 {
     use BoundsHttpTimeouts, ReadsMediaFiles, UsesMetaGraph, UsesOAuth2Pkce;
 
     private const string SCOPES = 'pages_show_list,pages_manage_posts,pages_read_engagement';
+
+    /** The page task that allows publishing; pages where the user lacks it cannot be channels. */
+    private const string PUBLISH_TASK = 'CREATE_CONTENT';
+
+    /** `/me/accounts` page size, and a cap so a runaway cursor cannot loop forever. */
+    private const int ACCOUNTS_PAGE_SIZE = 100;
+
+    private const int ACCOUNTS_MAX_PAGES = 10;
 
     public function identifier(): string
     {
@@ -85,18 +94,23 @@ class FacebookPageProvider implements DeclaresUpdatableSettings, ReportsConfigur
     }
 
     /**
+     * With a Facebook Login for Business configuration (it carries the
+     * permissions and the token type), the dialog takes `config_id` INSTEAD
+     * of `scope`; without one the classic scope list is sent.
+     *
      * @param  array<string, mixed>  $params  Unused: nothing must be chosen before the redirect for this provider.
      */
     public function generateAuthUrl(string $state, string $redirectUri, array $params = []): AuthUrlDto
     {
         $verifier = $this->pkceVerifier();
+        $configId = config('services.facebook_page.login_config_id');
 
         $query = http_build_query([
             'client_id' => $this->requireConfig('client_id'),
             'redirect_uri' => $redirectUri,
             'state' => $state,
             'response_type' => 'code',
-            'scope' => self::SCOPES,
+            ...(is_string($configId) && $configId !== '' ? ['config_id' => $configId] : ['scope' => self::SCOPES]),
             'code_challenge' => $this->pkceChallenge($verifier),
             'code_challenge_method' => 'S256',
         ]);
@@ -134,59 +148,35 @@ class FacebookPageProvider implements DeclaresUpdatableSettings, ReportsConfigur
             throw new ProviderAuthException("{$this->name()} did not return an access token.");
         }
 
-        return $this->authResultFromShortLivedToken($shortLivedToken);
+        return $this->userAuthFromShortLivedToken($shortLivedToken);
     }
 
-    public function refresh(Integration $integration): AuthResultDto
+    /**
+     * @return list<array{value: string, label: string, picture: ?string}>
+     */
+    public function selectableChannels(AuthResultDto $auth): array
     {
-        $currentToken = (string) $integration->token;
+        return array_map(fn (array $page): array => [
+            'value' => $page['id'],
+            'label' => $page['name'],
+            'picture' => $page['picture'],
+        ], $this->publishablePages($auth->token));
+    }
 
-        if ($currentToken === '') {
-            throw new ProviderAuthException("This {$this->name()} channel has no token; it must be reconnected.");
+    public function channelFor(AuthResultDto $auth, string $value): AuthResultDto
+    {
+        foreach ($this->publishablePages($auth->token) as $page) {
+            if ($page['id'] === $value) {
+                return new AuthResultDto(
+                    internalId: $page['id'],
+                    name: $page['name'],
+                    token: $page['access_token'],
+                    picture: $page['picture'],
+                );
+            }
         }
 
-        $body = $this->exchangeForLongLivedToken($currentToken);
-        $token = $body['access_token'] ?? null;
-        $expiresIn = $body['expires_in'] ?? null;
-
-        if (! is_string($token) || $token === '') {
-            throw new ProviderAuthException("{$this->name()} refused to extend the token.");
-        }
-
-        return new AuthResultDto(
-            internalId: (string) $integration->internal_id,
-            name: (string) $integration->name,
-            token: $token,
-            expiresAt: is_int($expiresIn) || is_float($expiresIn) ? CarbonImmutable::now()->addSeconds((int) $expiresIn) : null,
-        );
-    }
-
-    /**
-     * @return array<string, list<string>>
-     */
-    public function updatableSettings(): array
-    {
-        return ['page_id' => ['required', 'string']];
-    }
-
-    /**
-     * @return array<string, string>
-     */
-    public function settingOptions(): array
-    {
-        return ['page_id' => 'pages'];
-    }
-
-    /**
-     * @param  array<string, string>  $context
-     * @return array<int, array{value: string, label: string}>
-     */
-    public function options(Integration $integration, string $option, array $context = []): array
-    {
-        return match ($option) {
-            'pages' => $this->pageOptions((string) $integration->token),
-            default => throw UnknownProviderOptionException::forOption($this->identifier(), $option),
-        };
+        throw new ProviderPermanentException("This {$this->name()} page is not available to connect.");
     }
 
     /**
@@ -210,20 +200,18 @@ class FacebookPageProvider implements DeclaresUpdatableSettings, ReportsConfigur
             throw new ProviderPermanentException("{$this->name()} posts cannot be attached to a previous post.");
         }
 
-        $pageId = (string) ($integration->settings['page_id'] ?? '');
-
-        if ($pageId === '') {
-            throw new ProviderPermanentException("This {$this->name()} channel has no page selected; open its settings and choose a page.");
-        }
-
-        $pageToken = $this->pageAccessToken((string) $integration->token, $pageId);
+        $pageId = (string) $integration->internal_id;
+        $pageToken = (string) $integration->token;
         $media = $payload->media[0] ?? null;
 
         $result = $media !== null
             ? $this->publishPhoto($pageId, $pageToken, $payload, $media)
             : $this->publishFeed($pageId, $pageToken, $payload);
 
-        return [0 => $result];
+        return [0 => new PostResultDto(
+            releaseId: $result->releaseId,
+            releaseUrl: $this->permalinkOf($pageToken, $result->releaseId),
+        )];
     }
 
     private function publishFeed(string $pageId, string $pageToken, PostPayloadDto $payload): PostResultDto
@@ -268,6 +256,27 @@ class FacebookPageProvider implements DeclaresUpdatableSettings, ReportsConfigur
     }
 
     /**
+     * Best effort: the post is already published (a terminal state), so a
+     * failed lookup must never fail the publish — the pipeline would retry
+     * and publish a customer's post twice. The link is simply absent.
+     */
+    private function permalinkOf(string $pageToken, string $releaseId): ?string
+    {
+        try {
+            $body = $this->call(
+                fn (): Response => $this->http()->get($this->graphUrl($releaseId), ['fields' => 'permalink_url', 'access_token' => $pageToken]),
+                'fetching the post permalink',
+            );
+        } catch (ProviderException) {
+            return null;
+        }
+
+        $permalink = $body['permalink_url'] ?? null;
+
+        return is_string($permalink) && $permalink !== '' ? $permalink : null;
+    }
+
+    /**
      * @param  array<string, mixed>  $body
      */
     private function resultFromId(array $body, string $context): PostResultDto
@@ -282,58 +291,81 @@ class FacebookPageProvider implements DeclaresUpdatableSettings, ReportsConfigur
     }
 
     /**
-     * @return array<int, array{value: string, label: string}>
+     * Every page of `/me/accounts` the user may publish to. Pages are
+     * walked by the `after` cursor — never by the `next` URL, which is a
+     * value from a response and would have to be trusted as a request
+     * target.
+     *
+     * @return list<array{id: string, name: string, access_token: string, picture: ?string}>
      */
-    private function pageOptions(string $userToken): array
+    private function publishablePages(string $userToken): array
     {
-        $body = $this->call(
-            fn (): Response => $this->http()->get($this->graphUrl('me/accounts'), ['fields' => 'id,name', 'access_token' => $userToken]),
-            'listing pages',
-        );
+        $pages = [];
+        $after = null;
 
-        $data = $body['data'] ?? [];
+        for ($requests = 0; $requests < self::ACCOUNTS_MAX_PAGES; $requests++) {
+            $body = $this->call(
+                fn (): Response => $this->http()->get($this->graphUrl('me/accounts'), array_filter([
+                    'fields' => 'id,name,picture{url},access_token,tasks',
+                    'limit' => self::ACCOUNTS_PAGE_SIZE,
+                    'after' => $after,
+                    'access_token' => $userToken,
+                ])),
+                'listing pages',
+            );
 
-        if (! is_array($data)) {
-            return [];
-        }
+            $data = $body['data'] ?? [];
 
-        $options = [];
-
-        foreach ($data as $page) {
-            if (is_array($page) && is_string($page['id'] ?? null) && is_string($page['name'] ?? null)) {
-                $options[] = ['value' => $page['id'], 'label' => $page['name']];
-            }
-        }
-
-        return $options;
-    }
-
-    private function pageAccessToken(string $userToken, string $pageId): string
-    {
-        $body = $this->call(
-            fn (): Response => $this->http()->get($this->graphUrl('me/accounts'), ['fields' => 'id,access_token', 'access_token' => $userToken]),
-            'resolving the page access token',
-        );
-
-        $data = $body['data'] ?? [];
-
-        if (is_array($data)) {
-            foreach ($data as $page) {
-                if (is_array($page) && ($page['id'] ?? null) === $pageId && is_string($page['access_token'] ?? null)) {
-                    return $page['access_token'];
+            foreach (is_array($data) ? $data : [] as $page) {
+                if (! is_array($page)
+                    || ! is_string($page['id'] ?? null)
+                    || ! is_string($page['name'] ?? null)
+                    || ! is_string($page['access_token'] ?? null)
+                    || ! in_array(self::PUBLISH_TASK, is_array($page['tasks'] ?? null) ? $page['tasks'] : [], true)) {
+                    continue;
                 }
+
+                $picture = $page['picture']['data']['url'] ?? null;
+
+                $pages[] = [
+                    'id' => $page['id'],
+                    'name' => $page['name'],
+                    'access_token' => $page['access_token'],
+                    'picture' => is_string($picture) && $picture !== '' ? $picture : null,
+                ];
             }
+
+            $next = $body['paging']['cursors']['after'] ?? null;
+
+            if (! is_string($next) || $next === '' || ! isset($body['paging']['next'])) {
+                break;
+            }
+
+            $after = $next;
         }
 
-        throw new ProviderPermanentException("This {$this->name()} channel's page is no longer accessible; reconnect or choose another page.");
+        return $pages;
     }
 
-    private function authResultFromShortLivedToken(string $shortLivedToken): AuthResultDto
+    private function userAuthFromShortLivedToken(string $shortLivedToken): AuthResultDto
     {
-        $body = $this->exchangeForLongLivedToken($shortLivedToken);
+        $body = $this->call(
+            fn (): Response => $this->http()->get($this->graphUrl('oauth/access_token'), [
+                'grant_type' => 'fb_exchange_token',
+                'client_id' => $this->requireConfig('client_id'),
+                'client_secret' => $this->requireConfig('client_secret'),
+                'fb_exchange_token' => $shortLivedToken,
+            ]),
+            'exchanging the long-lived token',
+        );
+
         $token = $body['access_token'] ?? null;
         $expiresIn = $body['expires_in'] ?? null;
 
+        // Meta's short-lived, code-exchange token lives about an hour; the
+        // page tokens derived LATER from the long-lived user token are the
+        // ones with no expiry, so the swap has to happen before the user's
+        // choice is made.
         if (! is_string($token) || $token === '') {
             throw new ProviderAuthException("{$this->name()} did not return a long-lived access token.");
         }
@@ -355,31 +387,6 @@ class FacebookPageProvider implements DeclaresUpdatableSettings, ReportsConfigur
             name: $name,
             token: $token,
             expiresAt: is_int($expiresIn) || is_float($expiresIn) ? CarbonImmutable::now()->addSeconds((int) $expiresIn) : null,
-        );
-    }
-
-    /**
-     * Meta's short-lived, code-exchange access token lives about an
-     * hour — every Meta-backed provider must swap it for the long-lived
-     * (~60 day) form immediately, or the channel goes dead within the
-     * hour with nothing noticing until a publish fails. The SAME
-     * endpoint and grant also extend an already-long-lived token
-     * (refresh() calls this with the current stored token instead of a
-     * fresh short-lived one), which is why this takes any bearer token
-     * rather than being named "exchange short-lived".
-     *
-     * @return array<string, mixed>
-     */
-    private function exchangeForLongLivedToken(string $token): array
-    {
-        return $this->call(
-            fn (): Response => $this->http()->get($this->graphUrl('oauth/access_token'), [
-                'grant_type' => 'fb_exchange_token',
-                'client_id' => $this->requireConfig('client_id'),
-                'client_secret' => $this->requireConfig('client_secret'),
-                'fb_exchange_token' => $token,
-            ]),
-            'exchanging the long-lived token',
         );
     }
 

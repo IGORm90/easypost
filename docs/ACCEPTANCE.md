@@ -91,11 +91,14 @@ For **each** of Telegram, Bluesky, Reddit and Facebook Page:
    network). Reddit and Facebook Page are both `auth_type: 'oauth'` with no
    `auth_fields`, so both take the fast-connect branch: no modal at all, a
    new tab opens straight to the network's own authorize page. For Facebook
-   Page, after the OAuth callback, open the new channel's settings and pick
-   a page from the list `SupportsOptions::options('pages')` returns — this
-   is the one manual step the connect flow itself does not do, on purpose
-   (`FacebookPageProvider`'s docblock: the page token is resolved fresh per
-   publish, never stored).
+   Page, the OAuth callback does not create a channel: the callback page
+   lists the pages you can publish to as checkboxes, and nothing is
+   connected until you tick some and press "Connect selected" (a channel
+   is one page — docs/adr/0001). Tick two to see both appear; an
+   already-connected page is labelled "Already connected" and ticking it
+   again updates it instead of duplicating it. Each channel stores its own
+   page token, which does not expire; there is no page to pick in the
+   channel's settings any more.
 2. Compose a short post targeting only that channel, publish immediately
    (or schedule ~1 minute out). For Reddit, `PostSettingsFields.vue` will ask
    for a subreddit and a title before publish is allowed — pick a throwaway
@@ -537,6 +540,16 @@ pass should exercise them by hand.
   be accepted here regardless of how thorough the walkthrough is; a real
   acceptance pass for them needs a deployment with a publicly routable
   `AWS_URL`, full stop.
+- **Facebook's channel selection and Instagram Login have never met a real
+  Meta app.** `ChannelSelectionTest` drives the callback/select endpoints with
+  a fake provider and `FacebookPageProviderTest`/`InstagramProviderTest` use
+  `Http::fake()`, so these are unproven until a live run: that Facebook accepts
+  the PKCE `code_challenge` the dialog sends (remove it if it does not), that a
+  page token derived from the long-lived user token really reports
+  `Expires: Never`, that the Instagram code exchange answers in the shape
+  `InstagramProvider::authenticate()` reads (flat or wrapped in `data`), that
+  `refresh_access_token` accepts a token at least 24 hours old, and that a
+  single video appears as a reel.
 - **Structured logging is proven at the record level, never through real
   stdout, real JSON framing via the Docker log driver, or the nginx
   access log format.** `LogChannelsTest`, `JobInstrumentationTest`,

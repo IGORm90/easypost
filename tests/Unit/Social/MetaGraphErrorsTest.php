@@ -32,6 +32,16 @@ it('treats any non-2xx as failed and any 2xx as fine', function () {
     expect($adapter->failed(graphResponse(503)))->toBeTrue();
 });
 
+it('maps a bare 190/102 code, with no subcode, to an auth error', function (int $code) {
+    // What a page token whose grant was removed actually returns.
+    $response = graphResponse(400, ['error' => ['message' => 'Meta wording', 'code' => $code]]);
+
+    $error = (new MetaGraphErrors('Example'))->errorFor($response, 'publishing', false);
+
+    expect($error)->toBeInstanceOf(ProviderAuthException::class)
+        ->and($error->getMessage())->not->toContain('Meta wording');
+})->with([190, 102]);
+
 it('maps the credential-is-dead subcodes to an auth error', function (int $subcode) {
     $response = graphResponse(400, ['error' => ['message' => 'Meta wording', 'code' => 190, 'error_subcode' => $subcode]]);
 
