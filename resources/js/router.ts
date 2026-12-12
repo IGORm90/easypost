@@ -12,6 +12,7 @@ import AcceptInvite from './pages/Invites/Accept.vue';
 import Channels from './pages/Channels/Index.vue';
 import Media from './pages/Media/Index.vue';
 import Calendar from './pages/Calendar/Index.vue';
+import PostEditorPage from './pages/Posts/Editor.vue';
 import Landing from './pages/Landing/Index.vue';
 import AdminUsers from './pages/Admin/Users.vue';
 import IntegrationsCallback from './pages/Integrations/Callback.vue';
@@ -48,6 +49,11 @@ const router = createRouter({
         // needed to learn the new path. The server-side post-login
         // redirect (SocialAuthController::callback) does use the path.
         { path: '/calendar', name: 'home', component: Calendar, meta: { requiresAuth: true } },
+        // The post editor is a page, not a modal over the calendar: it has
+        // an address, Back leaves it, and the sidebar's "New post" reaches
+        // it from anywhere. Literal `new` before the `:id` route.
+        { path: '/posts/new', name: 'post-create', component: PostEditorPage, meta: { requiresAuth: true, navSection: 'post-create' } },
+        { path: '/posts/:id/edit', name: 'post-edit', component: PostEditorPage, meta: { requiresAuth: true } },
         { path: '/workspaces', name: 'workspaces', component: Workspaces, meta: { requiresAuth: true, navSection: 'workspaces' } },
         { path: '/workspaces/create', name: 'workspace-create', component: CreateWorkspace, meta: { requiresAuth: true, navSection: 'workspaces' } },
         { path: '/channels', name: 'channels', component: Channels, meta: { requiresAuth: true } },

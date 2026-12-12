@@ -22,7 +22,8 @@
     "opensInNewTab": "(opens in a new tab)",
     "logout": "Log out",
     "settings": "Settings",
-    "instance": "Instance"
+    "instance": "Instance",
+    "newPost": "New post"
   },
   "ui": {
     "close": "Close",
@@ -520,23 +521,22 @@
     "lockedRetry": "This post has already gone out. Your text is safe — saving now will create it as a new post instead of changing the original.",
     "confirmNewPost": "This will publish a second, separate post — the original that already went out will not be changed. Continue?",
     "confirmNewPostYes": "Yes, create a new post",
-    "closeWithoutSaving": "Close without saving",
     "networkError": "Could not reach the server. Nothing was lost — check your connection and try again.",
     "commonContent": "Shared text",
-    "commonContentPlaceholder": "Write once, then vary it per channel on its own tab below.",
+    "commonContentPlaceholder": "Write once — every selected channel gets this text.",
     "signature": "Signature",
     "noSignature": "No signature",
     "signatureUnknown": "None selected — pick one to append",
     "signatureEditHint": "This post's text may already include a signature that was appended earlier; picking one here appends another copy.",
     "tags": "Tags",
     "picker": {
-      "sets": "Channel sets",
-      "channels": "Channels",
-      "empty": "Connect a channel first to be able to post."
+      "sets": "Sets",
+      "channels": "Post to",
+      "empty": "Connect a channel first to be able to post.",
+      "connect": "Connect"
     },
     "schedule": {
       "findSlotFor": "Find a slot for",
-      "chooseChannel": "Choose a channel",
       "findSlot": "Find free slot",
       "findSlotError": "Could not find a free slot. Please try again.",
       "publishDate": "Publish date",
@@ -567,9 +567,6 @@
       "altTextRequired": "Images require alt text on this channel.",
       "mediaRequired": "This channel publishes nothing without an image or video.",
       "marksUnsupported": "This channel has no formatting — markup will be published as plain characters."
-    },
-    "tabs": {
-      "hasError": "This channel has a validation problem"
     },
     "emoji": {
       "open": "Insert emoji",
@@ -625,7 +622,50 @@
       }
     },
     "preview": "Preview",
-    "previewEmpty": "Pick a channel on the left — the post shows up here as followers will see it."
+    "previewEmpty": "Pick a channel on the left — the post shows up here as followers will see it.",
+    "composer": {
+      "label": "Post text",
+      "hint": "shared by every selected channel",
+      "media": "Media",
+      "thread": "Continue as a thread",
+      "threadUnsupported": "One of the channels does not support threads — give it its own text to thread the others.",
+      "counters": "Characters per channel"
+    },
+    "variations": {
+      "intro": "Every channel uses the shared text. Give a channel its own text and it stops following the shared field.",
+      "shared": "Shared text",
+      "own": "Own text",
+      "hasError": "Needs attention",
+      "configure": "Configure",
+      "collapse": "Collapse",
+      "sharedHint": "Publishes the shared text.",
+      "ownHint": "Publishes its own text — edits to the shared field do not reach it.",
+      "detach": "Write its own text",
+      "reattach": "Back to the shared text"
+    },
+    "publish": {
+      "title": "Publication",
+      "modeLabel": "When to publish",
+      "modeNow": "Now",
+      "modeSchedule": "At a time",
+      "modeDraft": "Draft",
+      "scheduleFor": "Schedule for {when}",
+      "needsDate": "Pick a date and time, or find a free slot.",
+      "slotHint": "Next free slot in this channel's schedule.",
+      "channelCount": "Channels: {count}"
+    },
+    "pickChannel": "Pick at least one channel above to start writing.",
+    "previewSwitch": "Channel to preview",
+    "panels": {
+      "title": "Post settings",
+      "variations": "Texts per channel",
+      "ownCount": "own: {count}",
+      "signatureNone": "none",
+      "signatureMixed": "different per channel",
+      "signatureLabel": "Signature for every channel",
+      "signatureHint": "Goes at the end of the last message. A different one for a single channel is set under \"Texts per channel\"."
+    },
+    "leaveConfirm": "The post is not saved. Leave and lose the changes?"
   },
   "preview": {
     "title": "Preview",

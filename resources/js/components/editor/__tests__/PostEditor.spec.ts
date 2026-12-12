@@ -1,13 +1,13 @@
 import { mount, flushPromises } from '@vue/test-utils';
 import { createPinia, setActivePinia } from 'pinia';
-import PostEditorModal from '../PostEditorModal.vue';
-import Modal from '../../ui/Modal.vue';
+import PostEditor from '../PostEditor.vue';
 import { useAuthStore } from '../../../stores/auth';
 import type { Integration, Provider } from '../../../stores/integrations';
 import type { PostGroupApi } from '../types';
 import ChannelPicker from '../ChannelPicker.vue';
 import TagManager from '../../tags/TagManager.vue';
 import TagFilter from '../../calendar/TagFilter.vue';
+import MediaPicker from '../../media/MediaPicker.vue';
 import en from '../../../i18n/en.json';
 
 const get = vi.fn();
@@ -135,12 +135,12 @@ beforeEach(() => {
 });
 
 async function mountReady() {
-    // Modal.vue renders through <Teleport to="body">; stubbing Teleport
+    // Share and tag dialogs render through <Teleport to="body">; stubbing Teleport
     // keeps its content inline in the wrapper's own tree so plain
     // wrapper.find()/get() can reach it, instead of it landing in the
     // real document.body outside the component tree VTU walks.
-    const w = mount(PostEditorModal, {
-        props: { open: true, groupId: null },
+    const w = mount(PostEditor, {
+        props: { groupId: null },
         global: { stubs: { teleport: true } },
     });
     await flushPromises();
@@ -148,8 +148,20 @@ async function mountReady() {
 }
 
 async function selectChannelAndType(w: Awaited<ReturnType<typeof mountReady>>, text: string) {
-    await w.find('input[type="checkbox"]').setValue(true);
-    await w.get('#common-content').setValue(text);
+    await w.get('[data-test="channel-toggle"]').trigger('click');
+    await w.get('#composer-segment-0').setValue(text);
+    await flushPromises();
+}
+
+/** Variant A: "now / at a time / draft" is one choice in the publication card, then one primary button. */
+async function chooseMode(w: Awaited<ReturnType<typeof mountReady>>, label: string) {
+    const button = w.get('[data-test="publish-mode"]').findAll('button').find((b) => b.text() === label);
+    await button!.trigger('click');
+}
+
+/** Opens one of the post-settings chips under the text (texts per channel, signature, tags, comments). */
+async function openPanel(w: Awaited<ReturnType<typeof mountReady>>, panel: string) {
+    await w.get(`[data-test="panel-toggle-${panel}"]`).trigger('click');
     await flushPromises();
 }
 
@@ -158,6 +170,7 @@ it('a 409 on save keeps the composed text intact, stays saveable, and retargets 
     await selectChannelAndType(w, 'hello world');
     post.mockRejectedValueOnce(axiosError(409));
 
+    await chooseMode(w, en.editor.publish.modeNow);
     let publishNow = w.findAll('button').find((b) => b.text() === 'Publish now');
     expect(publishNow).toBeTruthy();
     await publishNow!.trigger('click');
@@ -165,7 +178,7 @@ it('a 409 on save keeps the composed text intact, stays saveable, and retargets 
 
     expect(w.text()).toContain('saving now will create it as a new post');
     // The text the user typed is still there, unmutated.
-    expect((w.get('#common-content').element as HTMLTextAreaElement).value).toBe('hello world');
+    expect((w.get('#composer-segment-0').element as HTMLTextAreaElement).value).toBe('hello world');
     // Not a dead end: the button is still there, still enabled.
     publishNow = w.findAll('button').find((b) => b.text() === 'Publish now');
     expect(publishNow).toBeTruthy();
@@ -198,6 +211,7 @@ it('cancelling the confirmation leaves the draft untouched and does not save', a
     await selectChannelAndType(w, 'careful text');
     post.mockRejectedValueOnce(axiosError(409));
 
+    await chooseMode(w, en.editor.publish.modeNow);
     let publishNow = w.findAll('button').find((b) => b.text() === 'Publish now');
     await publishNow!.trigger('click');
     await flushPromises();
@@ -216,18 +230,19 @@ it('cancelling the confirmation leaves the draft untouched and does not save', a
 
     expect(w.text()).not.toContain('This will publish a second, separate post');
     expect(post).toHaveBeenCalledTimes(1);
-    expect((w.get('#common-content').element as HTMLTextAreaElement).value).toBe('careful text');
+    expect((w.get('#composer-segment-0').element as HTMLTextAreaElement).value).toBe('careful text');
 });
 
 it('an already-published group requires confirmation before the very first save, not just after a 409', async () => {
     groupFixtures['group-b'] = groupApi({ state: 'PUBLISHED' });
-    const w = mount(PostEditorModal, {
-        props: { open: true, groupId: 'group-b' },
+    const w = mount(PostEditor, {
+        props: { groupId: 'group-b' },
         global: { stubs: { teleport: true } },
     });
     await flushPromises();
 
     expect(w.text()).toContain('saving now will create it as a new post');
+    await chooseMode(w, en.editor.publish.modeNow);
     const publishNow = w.findAll('button').find((b) => b.text() === 'Publish now');
     await publishNow!.trigger('click');
     await flushPromises();
@@ -246,12 +261,13 @@ it('a 422 maps the error onto the right channel/segment and keeps the text edita
         axiosError(422, { errors: { 'posts.0.value.0.content': ['Content exceeds this network\'s limit.'] } }),
     );
 
+    await chooseMode(w, en.editor.publish.modeNow);
     const publishNow = w.findAll('button').find((b) => b.text() === 'Publish now');
     await publishNow!.trigger('click');
     await flushPromises();
 
     expect(w.text()).toContain("Content exceeds this network's limit.");
-    expect((w.get('#common-content').element as HTMLTextAreaElement).value).toHaveLength(400);
+    expect((w.get('#composer-segment-0').element as HTMLTextAreaElement).value).toHaveLength(400);
 });
 
 it('a network failure (no response) shows a generic error and preserves the draft', async () => {
@@ -260,26 +276,28 @@ it('a network failure (no response) shows a generic error and preserves the draf
 
     post.mockRejectedValueOnce(new Error('Network Error'));
 
+    await chooseMode(w, en.editor.publish.modeNow);
     const publishNow = w.findAll('button').find((b) => b.text() === 'Publish now');
     await publishNow!.trigger('click');
     await flushPromises();
 
     expect(w.text()).toContain('Could not reach the server');
-    expect((w.get('#common-content').element as HTMLTextAreaElement).value).toBe('network test content');
+    expect((w.get('#composer-segment-0').element as HTMLTextAreaElement).value).toBe('network test content');
 });
 
-it('a successful save emits saved and close', async () => {
+it('a successful save emits saved — the page decides where to go next', async () => {
     const w = await mountReady();
     await selectChannelAndType(w, 'good content');
 
     post.mockResolvedValueOnce({ data: { id: 'group-1' } });
 
+    await chooseMode(w, en.editor.publish.modeNow);
     const publishNow = w.findAll('button').find((b) => b.text() === 'Publish now');
     await publishNow!.trigger('click');
     await flushPromises();
 
     expect(w.emitted('saved')).toBeTruthy();
-    expect(w.emitted('close')).toBeTruthy();
+    expect(w.emitted('close')).toBeFalsy();
     expect(post).toHaveBeenCalledWith(
         '/posts',
         expect.objectContaining({
@@ -294,27 +312,28 @@ it("a previous new-post composition never leaks into the next group opened — T
     // Simulate the parent closing the modal without necessarily saving
     // (e.g. the user cancels) and then reopening it for a DIFFERENT,
     // existing group — the exact repro from the review.
-    await w.setProps({ open: false });
-    await w.setProps({ open: true, groupId: 'group-b' });
+    await w.setProps({ groupId: 'group-b' });
     await flushPromises();
 
     // group-b already has one channel selected with its own text; the
     // leaked "Black Friday sale" must not appear anywhere in the form.
     expect(w.text()).not.toContain('Black Friday sale');
-    expect(w.get('#common-content').element).toHaveProperty('value', '');
+    // The shared field now opens on the group's own text — never the previous composition's.
+    expect(w.get('#composer-segment-0').element).toHaveProperty('value', "group B's own text");
     const textareas = w.findAll('textarea');
     const hasLeak = textareas.some((t) => (t.element as HTMLTextAreaElement).value.includes('Black Friday sale'));
     expect(hasLeak).toBe(false);
 });
 
 it("editing an existing group relabels the signature default instead of implying none was applied — Task 25 review, Finding 4", async () => {
-    const w = mount(PostEditorModal, {
-        props: { open: true, groupId: 'group-b' },
+    const w = mount(PostEditor, {
+        props: { groupId: 'group-b' },
         global: { stubs: { teleport: true } },
     });
     await flushPromises();
+    await openPanel(w, 'signature');
 
-    const select = w.get('#channel-signature');
+    const select = w.get('#post-signature');
     const defaultOption = select.findAll('option')[0];
     expect(defaultOption.text()).not.toBe('No signature');
     expect(defaultOption.text()).toContain('None selected');
@@ -322,36 +341,32 @@ it("editing an existing group relabels the signature default instead of implying
 });
 
 it('the signature warning survives a 409 re-target — it tracks content provenance, not effectiveGroupId — Task 25 review, round 3', async () => {
-    const w = mount(PostEditorModal, {
-        props: { open: true, groupId: 'group-b' },
+    const w = mount(PostEditor, {
+        props: { groupId: 'group-b' },
         global: { stubs: { teleport: true } },
     });
     await flushPromises();
+    await openPanel(w, 'signature');
 
     // Sanity: loaded from an existing (not-yet-published) group, so the
     // warning is already showing before any save attempt.
     expect(w.text()).toContain('may already include a signature');
 
-    // group-b is a DRAFT (not yet published), so `effectiveGroupId` is
-    // still 'group-b' at this point — the very first save is a PUT, not
-    // a POST (see `executeSave()`).
+    // group-b is a DRAFT, so the very first save is a PUT.
     put.mockRejectedValueOnce(axiosError(409));
-    const publishNow = w.findAll('button').find((b) => b.text() === 'Publish now');
-    await publishNow!.trigger('click');
+    await chooseMode(w, en.editor.publish.modeNow);
+    await w.get('[data-test="publish-primary"]').trigger('click');
     await flushPromises();
 
-    // effectiveGroupId is now null and the header would say "New post"
-    // — but the composed text is UNCHANGED, still server-loaded, so the
+    // The composed text is UNCHANGED, still server-loaded, so the
     // signature selector must keep warning about it rather than
-    // reverting to "No signature" (the exact double-append bug round 1
-    // closed, reopened by keying this off the wrong flag).
-    expect(w.text()).toContain('saving now will create it as a new post'); // confirms the re-target happened
-    const select = w.get('#channel-signature');
-    expect(select.findAll('option')[0].text()).not.toBe('No signature');
+    // reverting to "No signature" (the double-append bug round 1 closed).
+    expect(w.text()).toContain('saving now will create it as a new post');
+    expect(w.get('#post-signature').findAll('option')[0].text()).not.toBe('No signature');
     expect(w.text()).toContain('may already include a signature');
 });
 
-it("attaching media to one channel does not freeze that channel's live sync with the shared textarea — Task 29 review, finding 5", async () => {
+it('media attached in the shared field goes out on every channel that follows it', async () => {
     const channelB: Integration = { ...bluesky(), id: 'int-2', name: 'My Bluesky 2' };
 
     get.mockImplementation((url: string) => {
@@ -383,71 +398,99 @@ it("attaching media to one channel does not freeze that channel's live sync with
         return Promise.reject(new Error(`unexpected GET ${url}`));
     });
 
-    const w = mount(PostEditorModal, {
-        props: { open: true, groupId: null },
-        global: { stubs: { teleport: true } },
-    });
+    const w = await mountReady();
+    await w.findAll('[data-test="channel-toggle"]')[0].trigger('click');
+    await w.findAll('[data-test="channel-toggle"]')[1].trigger('click');
+    await w.get('#composer-segment-0').setValue('Hello');
     await flushPromises();
 
-    // One `.setValue(true)` per checkbox, re-querying between them: this
-    // component re-renders the whole checkbox list on the first
-    // selection (revealing the previously-hidden common-content/tabs
-    // sections shifts enough of the surrounding tree that VTU's earlier
-    // wrapper reference for the second checkbox goes stale), so reusing
-    // a `findAll()` captured before either click silently clicks a
-    // detached node for the second checkbox.
-    await w.findAll('input[type="checkbox"]')[0].setValue(true); // int-1, channel A
+    await w.get('[data-test="composer-media"]').trigger('click');
     await flushPromises();
-    await w.findAll('input[type="checkbox"]')[1].setValue(true); // int-2, channel B
-    await flushPromises();
-    await w.get('#common-content').setValue('Hello');
-    await flushPromises();
-
-    // Channel A (int-1) is the active tab by default (first selected).
-    // Attach media to its root segment.
-    await w.get('[data-testid="media-attach-0"]').trigger('click');
-    await flushPromises();
-
-    // MediaTile and ChannelTab both render `aria-pressed` buttons; the
-    // channel tabs come first in the DOM, the picker's one tile is last.
-    const pressable = w.findAll('button[aria-pressed]');
-    await pressable[pressable.length - 1].trigger('click');
+    await w.findComponent(MediaPicker).get('button[aria-pressed]').trigger('click');
     await w.get('[data-testid="media-picker-confirm"]').trigger('click');
     await flushPromises();
 
-    // Continue typing in the SHARED textarea AFTER attaching media to A
-    // — this is the exact repro: before the fix, A silently stopped
-    // mirroring `commonContent` the moment media was attached.
-    await w.get('#common-content').setValue('Hello world');
+    // Typing on afterwards must keep the picture: it belongs to the shared thread now.
+    await w.get('#composer-segment-0').setValue('Hello world');
     await flushPromises();
-
-    const tabB = w.findAll('button').find((b) => b.text().includes('My Bluesky 2'));
-    await tabB!.trigger('click');
-    expect((w.get('#thread-segment-0').element as HTMLTextAreaElement).value).toBe('Hello world');
-
-    const tabA = w.findAll('button').find((b) => b.text().includes('My Bluesky') && !b.text().includes('My Bluesky 2'));
-    await tabA!.trigger('click');
-    // The bug: this would still read "Hello" here, silently diverged
-    // from what channel B (and the shared textarea) show.
-    expect((w.get('#thread-segment-0').element as HTMLTextAreaElement).value).toBe('Hello world');
 
     post.mockResolvedValueOnce({ data: { id: 'group-1' } });
-    const publishNow = w.findAll('button').find((b) => b.text() === 'Publish now');
-    await publishNow!.trigger('click');
+    await chooseMode(w, en.editor.publish.modeNow);
+    await w.get('[data-test="publish-primary"]').trigger('click');
     await flushPromises();
 
-    // Both channels publish the SAME, latest text — and A's media_ids
-    // survived the content sync (onCommonContentInput preserves the
-    // existing segment's media_ids, only its content is replaced).
     expect(post).toHaveBeenCalledWith(
         '/posts',
         expect.objectContaining({
-            posts: expect.arrayContaining([
+            posts: [
                 expect.objectContaining({ integration_id: 'int-1', value: [{ content: 'Hello world', media_ids: ['med-a'] }] }),
-                expect.objectContaining({ integration_id: 'int-2', value: [{ content: 'Hello world', media_ids: [] }] }),
-            ]),
+                expect.objectContaining({ integration_id: 'int-2', value: [{ content: 'Hello world', media_ids: ['med-a'] }] }),
+            ],
         }),
     );
+});
+
+it('a channel given its own text publishes it, while the others keep following the shared field', async () => {
+    const channelB: Integration = { ...bluesky(), id: 'int-2', name: 'My Bluesky 2' };
+    const fallback = get.getMockImplementation()!;
+    get.mockImplementation((url: string) => (url === '/integrations' ? Promise.resolve({ data: [bluesky(), channelB] }) : fallback(url)));
+
+    const w = await mountReady();
+    await w.findAll('[data-test="channel-toggle"]')[0].trigger('click');
+    await w.findAll('[data-test="channel-toggle"]')[1].trigger('click');
+    await w.get('#composer-segment-0').setValue('Hello');
+    await flushPromises();
+
+    await openPanel(w, 'variations');
+    await w.get('[data-test="variation-toggle-int-2"]').trigger('click');
+    await w.get('[data-test="variation-detach-int-2"]').trigger('click');
+    await flushPromises();
+    expect(w.get('[data-test="variation-int-2"]').text()).toContain(en.editor.variations.own);
+
+    await w.get('#thread-segment-0').setValue('Hello, B only');
+    await w.get('#composer-segment-0').setValue('Hello everyone');
+    await flushPromises();
+
+    post.mockResolvedValueOnce({ data: { id: 'group-1' } });
+    await chooseMode(w, en.editor.publish.modeNow);
+    await w.get('[data-test="publish-primary"]').trigger('click');
+    await flushPromises();
+
+    expect(post).toHaveBeenCalledWith(
+        '/posts',
+        expect.objectContaining({
+            posts: [
+                expect.objectContaining({ integration_id: 'int-1', value: [{ content: 'Hello everyone', media_ids: [] }] }),
+                expect.objectContaining({ integration_id: 'int-2', value: [{ content: 'Hello, B only', media_ids: [] }] }),
+            ],
+        }),
+    );
+});
+
+it('one signature set for the whole post goes on every channel', async () => {
+    const channelB: Integration = { ...bluesky(), id: 'int-2', name: 'My Bluesky 2' };
+    const fallback = get.getMockImplementation()!;
+    get.mockImplementation((url: string) => {
+        if (url === '/integrations') return Promise.resolve({ data: [bluesky(), channelB] });
+        if (url === '/signatures') return Promise.resolve({ data: [{ id: 'sig-1', content: '— Team', is_default: false }] });
+        return fallback(url);
+    });
+
+    const w = await mountReady();
+    await w.findAll('[data-test="channel-toggle"]')[0].trigger('click');
+    await w.findAll('[data-test="channel-toggle"]')[1].trigger('click');
+    await w.get('#composer-segment-0').setValue('Hello');
+    await openPanel(w, 'signature');
+    await w.get('#post-signature').setValue('sig-1');
+    await flushPromises();
+
+    post.mockResolvedValueOnce({ data: { id: 'group-1' } });
+    await chooseMode(w, en.editor.publish.modeNow);
+    await w.get('[data-test="publish-primary"]').trigger('click');
+    await flushPromises();
+
+    const body = post.mock.calls.at(-1)?.[1] as { posts: Array<{ value: Array<{ content: string }> }> };
+    expect(body.posts.map((entry) => entry.value[0].content)).toEqual(['Hello\n\n— Team', 'Hello\n\n— Team']);
 });
 
 it("the publish-date picker converts through the profile timezone, not the test runner's own zone — Task 25 review, Finding 3", async () => {
@@ -464,7 +507,7 @@ it("the publish-date picker converts through the profile timezone, not the test 
     };
 
     const w = await mountReady();
-    await w.find('input[type="checkbox"]').setValue(true);
+    await w.get('[data-test="channel-toggle"]').trigger('click');
 
     const findSlotGet = get.getMockImplementation();
     get.mockImplementation((url: string, config?: { params?: Record<string, unknown> }) => {
@@ -474,10 +517,8 @@ it("the publish-date picker converts through the profile timezone, not the test 
         return findSlotGet ? findSlotGet(url, config) : Promise.reject(new Error(`unexpected GET ${url}`));
     });
 
-    const channelSelect = w.get('#slot-integration');
-    await channelSelect.setValue('int-1');
-    const findSlotButton = w.findAll('button').find((b) => b.text() === 'Find free slot');
-    await findSlotButton!.trigger('click');
+    // One channel selected: the slot is that channel's, no picker in between.
+    await w.get('[data-test="find-slot"]').trigger('click');
     await flushPromises();
 
     // 2026-08-20T09:00:00Z is 12:00 in Europe/Moscow (UTC+3) — never the
@@ -498,6 +539,7 @@ it('renders no --warning anywhere in the editor, leaving that colour to the plan
     await selectChannelAndType(w, 'hello world');
 
     post.mockRejectedValueOnce(axiosError(409));
+    await chooseMode(w, en.editor.publish.modeNow);
     let publishNow = w.findAll('button').find((b) => b.text() === 'Publish now');
     await publishNow!.trigger('click');
     await flushPromises();
@@ -523,6 +565,8 @@ it('renders no --warning anywhere in the editor, leaving that colour to the plan
  */
 it('offers to create a tag even when the organization has none yet', async () => {
     const w = await mountReady();
+    await w.get('[data-test="channel-toggle"]').trigger('click');
+    await openPanel(w, 'tags');
 
     expect(w.findComponent(TagManager).exists()).toBe(true);
     expect(w.findAll('button').some((b) => b.text() === en.tags.add)).toBe(true);
@@ -530,11 +574,14 @@ it('offers to create a tag even when the organization has none yet', async () =>
 
 it('selects a tag created from inside the editor, so it is actually attached to the post', async () => {
     const w = await mountReady();
+    await w.get('[data-test="channel-toggle"]').trigger('click');
+    await openPanel(w, 'tags');
 
     w.findComponent(TagManager).vm.$emit('created', { id: 'tag-new', name: 'Promo', color: '#A94E08' });
     await flushPromises();
 
     expect(w.findComponent(TagFilter).props('modelValue')).toContain('tag-new');
+    expect(w.get('[data-test="panel-toggle-tags"]').text()).toContain('1');
 });
 
 /**
@@ -546,7 +593,7 @@ it('saves the current channel selection as a set and offers it back as a chip', 
     post.mockResolvedValueOnce({ data: { id: 'set-new', name: 'Launch crew', integration_ids: ['int-1'] } });
     const w = await mountReady();
 
-    await w.find('input[type="checkbox"]').setValue(true);
+    await w.get('[data-test="channel-toggle"]').trigger('click');
     await w.findAll('button').find((b) => b.text() === en.sets.saveAsSet)!.trigger('click');
     await w.get('[data-test="save-set-name"] input').setValue('Launch crew');
     await w.get('form[data-test="save-set-form"]').trigger('submit');
@@ -565,7 +612,7 @@ it('says so rather than failing silently when the set cannot be saved', async ()
     post.mockRejectedValueOnce(axiosError(422, { errors: { name: ['The name field is required.'] } }));
     const w = await mountReady();
 
-    await w.find('input[type="checkbox"]').setValue(true);
+    await w.get('[data-test="channel-toggle"]').trigger('click');
     await w.findAll('button').find((b) => b.text() === en.sets.saveAsSet)!.trigger('click');
     await w.get('[data-test="save-set-name"] input').setValue('Launch crew');
     await w.get('form[data-test="save-set-form"]').trigger('submit');
@@ -580,16 +627,19 @@ it('says so rather than failing silently when the set cannot be saved', async ()
 // exist yet — so the thread is absent rather than empty.
 it('offers no comment thread on a post that has not been saved yet', async () => {
     const w = await mountReady();
+    await w.get('[data-test="channel-toggle"]').trigger('click');
 
+    expect(w.find('[data-test="panel-toggle-comments"]').exists()).toBe(false);
     expect(w.find('[data-test="comment-form"]').exists()).toBe(false);
 });
 
 it('loads the comment thread of the group it opened', async () => {
-    const w = mount(PostEditorModal, {
-        props: { open: true, groupId: 'group-b' },
+    const w = mount(PostEditor, {
+        props: { groupId: 'group-b' },
         global: { stubs: { teleport: true } },
     });
     await flushPromises();
+    await openPanel(w, 'comments');
 
     expect(get).toHaveBeenCalledWith('/posts/group-b/comments');
     expect(w.find('[data-test="comment-form"]').exists()).toBe(true);
@@ -605,7 +655,7 @@ it('offers emoji on the shared text field but no format toolbar', async () => {
     const w = await mountReady();
     await selectChannelAndType(w, 'hello');
 
-    expect(w.find('#common-content').exists()).toBe(true);
+    expect(w.find('#composer-segment-0').exists()).toBe(true);
     expect(w.findAll('[data-testid="emoji-trigger"]').length).toBeGreaterThan(0);
     // The per-channel tab below does carry a toolbar when its network
     // supports marks; this fixture's provider declares none, so the only
@@ -629,6 +679,7 @@ it('sends the recurrence rule with the post', async () => {
     await w.get('[data-testid="repeat-until"]').setValue('2026-12-01T09:00');
     await flushPromises();
 
+    await chooseMode(w, en.editor.publish.modeNow);
     const publishNow = w.findAll('button').find((b) => b.text() === 'Publish now');
     await publishNow!.trigger('click');
     await flushPromises();
@@ -643,6 +694,7 @@ it('sends no recurrence at all for a post that does not repeat', async () => {
     const w = await mountReady();
     await selectChannelAndType(w, 'just once');
 
+    await chooseMode(w, en.editor.publish.modeNow);
     const publishNow = w.findAll('button').find((b) => b.text() === 'Publish now');
     await publishNow!.trigger('click');
     await flushPromises();
@@ -660,8 +712,8 @@ it('loads an existing series back into the repeat control', async () => {
         repeat_until: '2026-12-01T09:00:00.000Z',
     });
 
-    const w = mount(PostEditorModal, {
-        props: { open: true, groupId: 'group-b' },
+    const w = mount(PostEditor, {
+        props: { groupId: 'group-b' },
         global: { stubs: { teleport: true } },
     });
     await flushPromises();
@@ -680,8 +732,8 @@ it('refuses to schedule a repeating post with no end date', async () => {
     await w.get('[data-testid="repeat-unit"]').setValue('WEEK');
     await flushPromises();
 
-    const schedule = w.findAll('button').find((b) => b.text() === 'Schedule');
-    expect((schedule!.element as HTMLButtonElement).disabled).toBe(true);
+    const schedule = w.get('[data-test="publish-primary"]');
+    expect((schedule.element as HTMLButtonElement).disabled).toBe(true);
     expect(w.text()).toContain('when the repeat should stop');
 });
 
@@ -704,6 +756,8 @@ it('renders a channel\'s declared per-post settings on its tab, and sends them w
 
     const w = await mountReady();
     await selectChannelAndType(w, 'body text');
+    await openPanel(w, 'variations');
+    await w.get('[data-test="variation-toggle-int-1"]').trigger('click');
 
     const title = w.find('[data-field="title"]');
     expect(title.exists()).toBe(true);
@@ -711,6 +765,7 @@ it('renders a channel\'s declared per-post settings on its tab, and sends them w
     await flushPromises();
 
     post.mockResolvedValueOnce({ data: { id: 'g1', state: 'DRAFT', publish_date: null, error: null, share_token: null, tags: [], posts: [] } });
+    await chooseMode(w, en.editor.publish.modeNow);
     await w.findAll('button').find((b) => b.text() === 'Publish now')!.trigger('click');
     await flushPromises();
 
@@ -730,28 +785,100 @@ it('renders no per-post settings block for a provider that declares none', async
 // once. At the shared default width they were stacked into a 448px
 // column; `full` hands it the screen and lets the body scroll inside a
 // dialog whose header stays put.
-it('asks the shared Modal for the full-screen size', async () => {
+it('is a page of its own: the title is the page heading, and nothing is laid over the app', async () => {
     const w = await mountReady();
-    const modal = w.getComponent(Modal);
 
-    expect(modal.props('size')).toBe('page');
-    // Still not dismissable by a stray click — a multi-minute
-    // composition may only be closed deliberately.
-    expect(modal.props('ignoreBackdropClick')).toBe(true);
+    expect(w.find('[role="dialog"]').exists()).toBe(false);
+    expect(w.get('h1').text()).toBe(en.editor.titleNew);
+});
+
+it('says "edit" in the heading for an existing post', async () => {
+    const w = mount(PostEditor, { props: { groupId: 'group-b' }, global: { stubs: { teleport: true } } });
+    await flushPromises();
+
+    expect(w.get('h1').text()).toBe(en.editor.titleEdit);
+});
+
+/*
+ * A page can be left by any link in the sidebar, so the page asks before
+ * discarding a composition — and needs to know whether there is one. Not
+ * "the form is non-empty": an existing post opens full of text and is
+ * not unsaved until something in it changes.
+ */
+it('reports unsaved changes only once something actually changed after opening', async () => {
+    const fresh = await mountReady();
+    expect(fresh.emitted('dirty')?.at(-1) ?? [false]).toEqual([false]);
+    await selectChannelAndType(fresh, 'hello');
+    expect(fresh.emitted('dirty')?.at(-1)).toEqual([true]);
+
+    const existing = mount(PostEditor, { props: { groupId: 'group-b' }, global: { stubs: { teleport: true } } });
+    await flushPromises();
+    expect(existing.emitted('dirty')?.at(-1) ?? [false]).toEqual([false]);
+    await existing.get('#composer-segment-0').setValue('changed');
+    await flushPromises();
+    expect(existing.emitted('dirty')?.at(-1)).toEqual([true]);
+});
+
+// Not "Cancel": the locked-post confirmation already has a "Cancel" that
+// keeps the composition, and two buttons with one label and opposite
+// consequences on one screen is the Task 25 round 3 trap.
+it('leaves through "Close" in the heading', async () => {
+    const w = await mountReady();
+
+    expect(w.get('[data-test="editor-cancel"]').text()).toBe(en.ui.close);
+    await w.get('[data-test="editor-cancel"]').trigger('click');
+
+    expect(w.emitted('close')).toHaveLength(1);
 });
 
 // «Кобальт» composer layout: a page of its own with three columns —
 // channels, text, preview — and the schedule and save actions in a
 // footer bar that stays put while the text column scrolls.
-it('lays the composer out as channels | text | preview, with scheduling in the footer', async () => {
+it('lays the composer out as channels and text on the left, publication and preview on the right, with no footer', async () => {
     const w = await mountReady();
     await selectChannelAndType(w, 'hello');
 
-    expect(w.findComponent(Modal).props('size')).toBe('page');
     expect(w.get('[data-test="editor-channels"]').findComponent(ChannelPicker).exists()).toBe(true);
-    expect(w.get('[data-test="editor-text"]').find('#common-content').exists()).toBe(true);
+    expect(w.get('[data-test="editor-text"]').find('#composer-segment-0').exists()).toBe(true);
+    expect(w.get('[data-test="editor-publish"]').find('#publish-date').exists()).toBe(true);
     expect(w.find('[data-test="editor-preview"]').exists()).toBe(true);
-    expect(w.get('[data-test="editor-footer"]').find('#publish-date').exists()).toBe(true);
+    expect(w.find('[data-test="editor-footer"]').exists()).toBe(false);
+});
+
+it('says "Preview" once, and switches the preview between the selected channels', async () => {
+    const channelB: Integration = { ...bluesky(), id: 'int-2', name: 'My Bluesky 2' };
+    const fallback = get.getMockImplementation()!;
+    get.mockImplementation((url: string) => (url === '/integrations' ? Promise.resolve({ data: [bluesky(), channelB] }) : fallback(url)));
+
+    const w = await mountReady();
+    await w.findAll('[data-test="channel-toggle"]')[0].trigger('click');
+    await w.findAll('[data-test="channel-toggle"]')[1].trigger('click');
+    await flushPromises();
+
+    const preview = w.get('[data-test="editor-preview"]');
+    expect(preview.text().split(en.preview.approximation)).toHaveLength(2);
+    expect(preview.findAll('h2').map((h) => h.text())).toEqual([en.editor.preview]);
+
+    const [first, second] = preview.get('[data-test="preview-switch"]').findAll('button');
+    expect(first.attributes('aria-pressed')).toBe('true');
+
+    await second.trigger('click');
+    expect(w.get('[data-test="preview-switch"]').findAll('button')[1].attributes('aria-pressed')).toBe('true');
+    expect(w.get('[data-test="editor-preview"]').text()).toContain('My Bluesky 2');
+});
+
+it('opens the channel a server error points at, under "texts per channel"', async () => {
+    const w = await mountReady();
+    await selectChannelAndType(w, 'a'.repeat(400));
+    post.mockRejectedValueOnce(axiosError(422, { errors: { 'posts.0.value.0.content': ['Too long for this network.'] } }));
+
+    await chooseMode(w, en.editor.publish.modeNow);
+    await w.get('[data-test="publish-primary"]').trigger('click');
+    await flushPromises();
+
+    expect(w.get('[data-test="panel-toggle-variations"]').attributes('aria-expanded')).toBe('true');
+    expect(w.get('[data-test="variation-toggle-int-1"]').attributes('aria-expanded')).toBe('true');
+    expect(w.get('[data-test="variation-int-1"]').text()).toContain('Too long for this network.');
 });
 
 // «Кобальт»: "Find free slot" offers several upcoming free slots as
@@ -762,7 +889,7 @@ it('offers several free slots as buttons and applies the one clicked', async () 
     auth.user = { id: 'user-1', name: 'Test', email: 'test@example.com', timezone: 'UTC', locale: 'en', email_verified_at: null, created_at: '', updated_at: '' };
 
     const w = await mountReady();
-    await w.find('input[type="checkbox"]').setValue(true);
+    await w.get('[data-test="channel-toggle"]').trigger('click');
 
     const fallback = get.getMockImplementation();
     get.mockImplementation((url: string, config?: { params?: Record<string, unknown> }) => {
@@ -777,8 +904,7 @@ it('offers several free slots as buttons and applies the one clicked', async () 
         return fallback ? fallback(url, config) : Promise.reject(new Error(`unexpected GET ${url}`));
     });
 
-    await w.get('#slot-integration').setValue('int-1');
-    await w.findAll('button').find((b) => b.text() === 'Find free slot')!.trigger('click');
+    await w.get('[data-test="find-slot"]').trigger('click');
     await flushPromises();
 
     expect(get).toHaveBeenCalledWith('/posts/find-slot', { params: { integration_id: 'int-1', count: 4 } });

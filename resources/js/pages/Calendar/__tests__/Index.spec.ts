@@ -10,6 +10,7 @@ import StateFilter from '../../../components/calendar/StateFilter.vue';
 import PostList from '../../../components/calendar/PostList.vue';
 import ChannelLanes from '../../../components/calendar/ChannelLanes.vue';
 import CalendarStats from '../../../components/calendar/CalendarStats.vue';
+import en from '../../../i18n/en.json';
 
 const get = vi.fn();
 
@@ -30,9 +31,6 @@ vi.mock('../../../layouts/AppLayout.vue', () => ({
     default: { template: '<div><slot /></div>' },
 }));
 vi.mock('../../../components/calendar/CalendarGrid.vue', () => ({
-    default: { template: '<div />' },
-}));
-vi.mock('../../../components/editor/PostEditorModal.vue', () => ({
     default: { template: '<div />' },
 }));
 vi.mock('../../../components/calendar/PublishErrorBanner.vue', () => ({
@@ -72,7 +70,11 @@ beforeEach(() => {
 function makeRouter() {
     return createRouter({
         history: createMemoryHistory(),
-        routes: [{ path: '/', name: 'home', component: { template: '<div />' } }],
+        routes: [
+            { path: '/', name: 'home', component: { template: '<div />' } },
+            { path: '/posts/new', name: 'post-create', component: { template: '<div />' } },
+            { path: '/posts/:id/edit', name: 'post-edit', component: { template: '<div />' } },
+        ],
     });
 }
 
@@ -332,4 +334,28 @@ it('asks the ordinary question for a post that does not repeat', async () => {
     await flushPromises();
 
     expect(confirm).toHaveBeenCalledWith(expect.not.stringContaining('stops the series'));
+});
+
+/*
+ * The editor moved off this page onto its own (/posts/new,
+ * /posts/:id/edit), so the calendar only navigates there — it no longer
+ * hosts a modal composer of its own.
+ */
+it('opens the post editor page for a new post', async () => {
+    const { w, router } = await mountPage();
+
+    await w.findAll('button').find((button) => button.text() === en.calendar.newPost)!.trigger('click');
+    await flushPromises();
+
+    expect(router.currentRoute.value.name).toBe('post-create');
+});
+
+it('opens the post editor page for the post a card was clicked on', async () => {
+    const { w, router } = await mountPage({ mode: 'list' });
+
+    w.findComponent(PostList).vm.$emit('edit', 'group-7');
+    await flushPromises();
+
+    expect(router.currentRoute.value.name).toBe('post-edit');
+    expect(router.currentRoute.value.params.id).toBe('group-7');
 });

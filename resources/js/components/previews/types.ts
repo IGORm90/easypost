@@ -9,7 +9,7 @@
  * where a `media` (or `media_ids`) field will need to be added once
  * there is something to preview. That change fans out to at least three
  * places, all currently text-only on purpose:
- *  - `PostEditorModal.vue`'s `activePreviewSegments` computed, which
+ *  - `PostEditor.vue`'s `activePreviewSegments` computed, which
  *    currently maps only `content` and drops `media_ids` entirely;
  *  - each of the six `Preview*.vue` components' `hasContent` computed,
  *    which currently means "has non-empty text" and will need to mean

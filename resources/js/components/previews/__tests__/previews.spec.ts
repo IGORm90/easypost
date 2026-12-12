@@ -21,7 +21,7 @@ const ALL = [
 // --- Empty state ------------------------------------------------------
 // A channel with no text yet must render something sane, not a broken
 // card — every preview gets exactly one empty segment, the shape
-// PostEditorModal.vue's newDraft() produces for a freshly-selected
+// PostEditor.vue's newDraft() produces for a freshly-selected
 // channel.
 
 describe.each(ALL)('%s preview, empty draft', (_label, Component) => {

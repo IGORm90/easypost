@@ -154,7 +154,29 @@ describe('live sync of the shared text', () => {
         expect(s.channelDrafts['int-2'].segments[0].content).toBe('Hello world');
     });
 
-    it("does not freeze a channel's sync when only its media changed — Task 29 review, finding 5", async () => {
+    it('mirrors the whole shared thread — media and replies included — into every channel still in sync', async () => {
+        const { s } = session();
+        await s.open(noPrefetch);
+        s.setChannels(['int-1', 'int-2']);
+
+        s.setCommonSegments([
+            { content: 'Hello', media_ids: ['media-1'] },
+            { content: 'and a reply', media_ids: [] },
+        ]);
+
+        for (const id of ['int-1', 'int-2']) {
+            expect(s.channelDrafts[id].segments).toEqual([
+                { content: 'Hello', media_ids: ['media-1'] },
+                { content: 'and a reply', media_ids: [] },
+            ]);
+        }
+
+        // A copy, not the same arrays: editing one channel later must not reach into the shared thread.
+        expect(s.channelDrafts['int-1'].segments).not.toBe(s.commonSegments.value);
+        expect(s.channelDrafts['int-1'].segments[0].media_ids).not.toBe(s.commonSegments.value[0].media_ids);
+    });
+
+    it("treats any change on a channel's own copy — media included — as its own version, so the next shared edit cannot silently drop it", async () => {
         const { s } = session();
         await s.open(noPrefetch);
         s.setChannels(['int-1', 'int-2']);
@@ -163,8 +185,47 @@ describe('live sync of the shared text', () => {
         s.updateSegments('int-1', [{ content: 'Hello', media_ids: ['media-1'] }]);
         s.setCommonContent('Hello world');
 
-        expect(s.channelDrafts['int-1'].segments[0].content).toBe('Hello world');
-        expect(s.channelDrafts['int-1'].segments[0].media_ids).toEqual(['media-1']);
+        expect(s.channelDrafts['int-1'].dirty).toBe(true);
+        expect(s.channelDrafts['int-1'].segments).toEqual([{ content: 'Hello', media_ids: ['media-1'] }]);
+        expect(s.channelDrafts['int-2'].segments[0].content).toBe('Hello world');
+    });
+
+    it('a channel added later starts from the shared thread', async () => {
+        const { s } = session();
+        await s.open(noPrefetch);
+        s.setChannels(['int-1']);
+        s.setCommonSegments([{ content: 'Hello', media_ids: ['media-1'] }]);
+
+        s.setChannels(['int-1', 'int-2']);
+
+        expect(s.channelDrafts['int-2']).toMatchObject({ dirty: false, segments: [{ content: 'Hello', media_ids: ['media-1'] }] });
+    });
+
+    it('detach() keeps the current text as the channel\'s own; reattach() throws it away and follows the shared thread again', async () => {
+        const { s } = session();
+        await s.open(noPrefetch);
+        s.setChannels(['int-1', 'int-2']);
+        s.setCommonContent('Hello');
+
+        s.detach('int-1');
+        expect(s.channelDrafts['int-1']).toMatchObject({ dirty: true, segments: [{ content: 'Hello', media_ids: [] }] });
+
+        s.setCommonContent('Hello world');
+        expect(s.channelDrafts['int-1'].segments[0].content).toBe('Hello');
+
+        s.reattach('int-1');
+        expect(s.channelDrafts['int-1']).toMatchObject({ dirty: false, segments: [{ content: 'Hello world', media_ids: [] }] });
+    });
+
+    it('setSignatureForAll() applies one signature to every selected channel', async () => {
+        const { s } = session();
+        await s.open(noPrefetch);
+        s.setChannels(['int-1', 'int-2']);
+
+        s.setSignatureForAll('sig-1');
+
+        expect(s.channelDrafts['int-1'].signatureId).toBe('sig-1');
+        expect(s.channelDrafts['int-2'].signatureId).toBe('sig-1');
     });
 
     it('drops the draft of a channel that is deselected and picks a new active one', async () => {
@@ -181,23 +242,59 @@ describe('live sync of the shared text', () => {
 });
 
 describe('editing an existing group', () => {
-    it('loads it, marks every channel as edited, and saves with PUT', async () => {
+    it('loads it into the shared field, keeps the channel in sync with it, and saves with PUT', async () => {
         const { s } = session('group-b');
         await s.open(noPrefetch);
 
         expect(s.selectedChannelIds.value).toEqual(['int-1']);
-        expect(s.channelDrafts['int-1'].dirty).toBe(true);
+        expect(s.commonContent.value).toBe("group B's own text");
+        expect(s.channelDrafts['int-1'].dirty).toBe(false);
         expect(s.loadedFromServer.value).toBe(true);
         expect(s.isEditing.value).toBe(true);
 
-        // The shared field is empty at load time and must not overwrite loaded text.
-        s.setCommonContent('typed afterwards');
-        expect(s.channelDrafts['int-1'].segments[0].content).toBe("group B's own text");
+        s.setCommonContent('edited in the shared field');
+        expect(s.channelDrafts['int-1'].segments[0].content).toBe('edited in the shared field');
 
         put.mockResolvedValueOnce({ data: {} });
         expect(await s.save('schedule')).toBe('saved');
         expect(put).toHaveBeenCalledWith('/posts/group-b', expect.objectContaining({ type: 'schedule' }));
         expect(post).not.toHaveBeenCalled();
+    });
+
+    it('brings a channel whose saved text differs from the first back detached, so the shared field never overwrites it', async () => {
+        const segment = groupApi().posts[0].value[0];
+        groupFixtures['group-b'] = groupApi({
+            posts: [
+                { integration_id: 'int-1', settings: {}, value: [{ ...segment, content: 'shared text' }] },
+                { integration_id: 'int-2', settings: {}, value: [{ ...segment, id: 'post-2', content: 'shared text' }] },
+                { integration_id: 'int-3', settings: {}, value: [{ ...segment, id: 'post-3', content: 'its own text' }] },
+            ],
+        });
+        const { s } = session('group-b');
+        await s.open(noPrefetch);
+
+        expect(s.commonContent.value).toBe('shared text');
+        expect(s.channelDrafts['int-2'].dirty).toBe(false);
+        expect(s.channelDrafts['int-3'].dirty).toBe(true);
+
+        s.setCommonContent('changed');
+        expect(s.channelDrafts['int-2'].segments[0].content).toBe('changed');
+        expect(s.channelDrafts['int-3'].segments[0].content).toBe('its own text');
+    });
+
+    it('remembers whether the opened group was a draft, so saving it again does not schedule it by surprise', async () => {
+        const draft = session('group-b');
+        await draft.s.open(noPrefetch);
+        expect(draft.s.loadedAsDraft.value).toBe(true);
+
+        groupFixtures['group-b'] = groupApi({ state: 'QUEUE', publish_date: '2026-09-01T09:00:00Z' });
+        const scheduled = session('group-b');
+        await scheduled.s.open(noPrefetch);
+        expect(scheduled.s.loadedAsDraft.value).toBe(false);
+
+        const fresh = session();
+        await fresh.s.open(noPrefetch);
+        expect(fresh.s.loadedAsDraft.value).toBe(false);
     });
 
     it('never leaks a previous composition into the next group opened — Task 25 review, Finding 1', async () => {
@@ -209,7 +306,8 @@ describe('editing an existing group', () => {
         id.value = 'group-b';
         await s.open(noPrefetch);
 
-        expect(s.commonContent.value).toBe('');
+        // The shared field now carries the opened group's own text — never the previous composition's.
+        expect(s.commonContent.value).toBe("group B's own text");
         expect(JSON.stringify(s.channelDrafts)).not.toContain('Black Friday sale');
     });
 

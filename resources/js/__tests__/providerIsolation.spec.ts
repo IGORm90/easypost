@@ -10,7 +10,7 @@ import { globSync } from 'glob'
  * frontend: resources/js/components/previews/registry.ts is the ONLY
  * place allowed to map a provider identifier to behaviour (which
  * preview component renders it); everything above a preview
- * (PreviewPane.vue, PostEditorModal.vue, ChannelTab.vue, ...) must reach
+ * (PreviewPane.vue, PostEditor.vue, ChannelAvatar.vue, ...) must reach
  * a provider's rendering exclusively through `resolvePreview()`.
  *
  * Nothing enforced this before Task 26 — there was nothing to enforce,

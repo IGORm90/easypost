@@ -162,3 +162,31 @@ it('still requires a session for the calendar', async () => {
 
     expect(router.currentRoute.value.name).toBe('login');
 });
+
+/*
+ * The post editor is a page of its own, not a modal over the calendar: a
+ * link can open it, the browser's Back leaves it, and the sidebar's
+ * "New post" reaches it from anywhere in the app.
+ */
+it('serves the post editor at /posts/new and /posts/:id/edit', async () => {
+    meResponds({ superadmin: false });
+    const { default: router } = await import('../router');
+
+    await router.push('/posts/new');
+    await router.isReady();
+    expect(router.currentRoute.value.name).toBe('post-create');
+
+    await router.push('/posts/group-1/edit');
+    expect(router.currentRoute.value.name).toBe('post-edit');
+    expect(router.currentRoute.value.params.id).toBe('group-1');
+});
+
+it('requires a session for the post editor', async () => {
+    get.mockRejectedValue(new Error('unauthenticated'));
+    const { default: router } = await import('../router');
+
+    await router.push('/posts/new');
+    await router.isReady();
+
+    expect(router.currentRoute.value.name).toBe('login');
+});

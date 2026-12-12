@@ -149,7 +149,7 @@ it("blocks selecting past this channel's own maxImages", async () => {
 
 it('fetches page 1 even when the store already has hydrated (not fetched) items — review finding 2', async () => {
     const store = useMediaStore();
-    // Simulates PostEditorModal.vue's loadGroup() seeding the store from
+    // Simulates PostEditor.vue's loadGroup() seeding the store from
     // an existing group's already-attached media BEFORE the picker ever
     // opens — `items` is non-empty, but `page` is still 0 because no
     // `fetch()` has actually run yet. Editing an existing post and

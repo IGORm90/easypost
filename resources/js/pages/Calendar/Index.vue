@@ -16,7 +16,6 @@ import TagManager from '../../components/tags/TagManager.vue';
 import PublishErrorBanner from '../../components/calendar/PublishErrorBanner.vue';
 import ChannelLanes from '../../components/calendar/ChannelLanes.vue';
 import CalendarStats from '../../components/calendar/CalendarStats.vue';
-import PostEditorModal from '../../components/editor/PostEditorModal.vue';
 import ShareLinkModal from '../../components/posts/ShareLinkModal.vue';
 import { usePostsStore, type CalendarTag } from '../../stores/posts';
 import { useAuthStore } from '../../stores/auth';
@@ -330,15 +329,12 @@ function onGridError(): void {
     notice.value = { text: t('calendar.toast.removeError'), variant: 'danger' };
 }
 
-// Task 25's editor. `editorGroupId === null` composes a brand-new post
-// (opened from the "New post" button below); a non-null id edits the
-// group `onEdit()` was called with (a calendar card click).
-const editorOpen = ref(false);
-const editorGroupId = ref<string | null>(null);
-
+// The editor is a page of its own (/posts/new, /posts/:id/edit) rather
+// than a modal over this one: a card click and "New post" navigate there,
+// and the editor comes back here after a save — where a fresh load()
+// picks the saved post up, so this page needs no "saved" hook of its own.
 function onEdit(groupId: string): void {
-    editorGroupId.value = groupId;
-    editorOpen.value = true;
+    void router.push({ name: 'post-edit', params: { id: groupId } });
 }
 
 /**
@@ -351,8 +347,8 @@ function onEdit(groupId: string): void {
  */
 /**
  * Tag management lives here rather than inside TagFilter: that component
- * is mounted twice — here and inside PostEditorModal — and a trigger in
- * it would put a third modal on top of the editor.
+ * is mounted twice — here and inside the post editor — and the editor
+ * carries its own "New tag" trigger.
  */
 const tagManagerOpen = ref(false);
 
@@ -373,9 +369,8 @@ function onShare(groupId: string): void {
  * range `load()` refetches. Opening the editor afterwards is the point
  * of the flow: the copy is a DRAFT sitting on the original's date, so it
  * almost always needs its text or its time changed before it is useful.
- * `onEdit()` is reused verbatim; PostEditorModal loads the group from
- * the server by id and does not read the store, so the order of these
- * two steps only affects what is behind the modal.
+ * `onEdit()` is reused verbatim; the editor page loads the group from
+ * the server by id and does not read the store.
  *
  * A plan-limit rejection is a 402, and the api client's interceptor has
  * already raised the LimitToast by the time this catch runs — saying it
@@ -420,16 +415,7 @@ async function onListRemove(groupId: string): Promise<void> {
 }
 
 function onNewPost(): void {
-    editorGroupId.value = null;
-    editorOpen.value = true;
-}
-
-function onEditorSaved(): void {
-    // Re-run the same load() this page already uses for a filter/range
-    // change — the saved group may be new, moved, or have changed
-    // channels, so a full refetch of the current range is simpler and
-    // safer than trying to patch a single entry in place.
-    reload();
+    void router.push({ name: 'post-create' });
 }
 </script>
 
@@ -569,13 +555,6 @@ function onEditorSaved(): void {
                 </Button>
             </template>
         </div>
-
-        <PostEditorModal
-            :open="editorOpen"
-            :group-id="editorGroupId"
-            @close="editorOpen = false"
-            @saved="onEditorSaved"
-        />
 
         <ShareLinkModal
             :open="shareGroupId !== null"

@@ -5,6 +5,7 @@ import AppLayout from '../AppLayout.vue';
 import { useAuthStore } from '../../stores/auth';
 import LanguageSwitcher from '../../components/LanguageSwitcher.vue';
 import TimezoneClock from '../../components/TimezoneClock.vue';
+import en from '../../i18n/en.json';
 
 const route = reactive<{ name: string; meta: { navSection?: string } }>({ name: 'home', meta: {} });
 
@@ -45,7 +46,7 @@ function mountLayout({ superadmin = false } = {}) {
 }
 
 /** Every destination the sidebar offers must be reachable on a phone too. */
-const DESTINATIONS = ['home', 'channels', 'media', 'workspaces', 'settings-profile', 'settings-team', 'settings-sets', 'settings-signatures'];
+const DESTINATIONS = ['post-create', 'home', 'channels', 'media', 'workspaces', 'settings-profile', 'settings-team', 'settings-sets', 'settings-signatures'];
 
 function routeNames(wrapper: ReturnType<typeof mountLayout>, selector: string): string[] {
     // `a[data-route]`: only the SPA's own destinations. The monitoring links
@@ -288,4 +289,20 @@ it('offers the time zone clock in both the desktop sidebar and the phone drawer'
     const wrapper = mountLayout();
 
     expect(wrapper.findAllComponents(TimezoneClock)).toHaveLength(2);
+});
+
+/*
+ * "New post" sits at the top of both menus, from every page. It is drawn
+ * on the navigation's own light-on-dark surface, never --primary: the
+ * page under it — the editor itself, the calendar — owns the one blue
+ * button on screen (color.md §3.1).
+ */
+it.each(['aside', '[data-test="mobile-nav"]'])('offers "New post" first in %s, without spending the page\'s primary colour', (menu) => {
+    const w = mountLayout();
+    const link = w.get(`${menu} a[data-test="nav-new-post"]`);
+
+    expect(link.attributes('data-route')).toBe('post-create');
+    expect(link.text()).toBe(en.nav.newPost);
+    expect(link.classes().join(' ')).not.toMatch(/\bbg-primary\b/);
+    expect(w.findAll(`${menu} a[data-route]`)[0].attributes('data-test')).toBe('nav-new-post');
 });

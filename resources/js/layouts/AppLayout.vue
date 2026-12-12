@@ -41,6 +41,15 @@ const SETTINGS_ITEMS = [
     { name: 'settings-signatures', label: 'nav.settingsSignatures' },
 ] as const;
 
+/**
+ * "New post" heads both menus. Drawn light-on-dark (--on-nav / --nav),
+ * not --primary: whichever page sits beside it — the calendar, the editor
+ * itself — owns the one blue button on screen (color.md §3.1).
+ */
+const NEW_POST_CLASS =
+    'mb-3 flex items-center justify-center gap-2 rounded-xl bg-on-nav px-2.5 py-2 text-sm font-semibold text-nav hover:bg-nav-text focus:outline-none focus-visible:ring-2 focus-visible:ring-nav-muted';
+const NEW_POST_ICON = 'M12 5v14M5 12h14';
+
 const ADMIN_ITEMS = [{ name: 'admin-users', label: 'nav.admin' }] as const;
 
 const adminItems = computed(() => (auth.isSuperadmin ? ADMIN_ITEMS : []));
@@ -103,6 +112,10 @@ const initials = computed(() =>
                 <div v-if="auth.user" class="mb-4">
                     <OrganizationSwitcher tone="nav" />
                 </div>
+                <router-link data-test="nav-new-post" :to="{ name: 'post-create' }" :class="NEW_POST_CLASS">
+                    <svg class="h-4 w-4 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" aria-hidden="true"><path :d="NEW_POST_ICON" /></svg>
+                    {{ t('nav.newPost') }}
+                </router-link>
                 <router-link
                     v-for="item in MAIN_ITEMS"
                     :key="item.name"
@@ -194,6 +207,10 @@ const initials = computed(() =>
                     <div v-if="auth.user" class="mb-3">
                         <OrganizationSwitcher tone="nav" input-id="organization-switcher-mobile" />
                     </div>
+                    <router-link data-test="nav-new-post" :to="{ name: 'post-create' }" :class="NEW_POST_CLASS" @click="mobileNavOpen = false">
+                        <svg class="h-4 w-4 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" aria-hidden="true"><path :d="NEW_POST_ICON" /></svg>
+                        {{ t('nav.newPost') }}
+                    </router-link>
                     <router-link
                         v-for="item in MAIN_ITEMS"
                         :key="item.name"

@@ -98,3 +98,65 @@ it('abandons the form when the last selected channel is deselected', async () =>
 
     expect(w.find('[data-test="save-set-name"]').exists()).toBe(false);
 });
+
+/**
+ * Variant A of the composer redesign: channels are a row of avatar
+ * toggles above the text, not a checklist in a side column. These pin the
+ * parts that are behaviour rather than looks — each toggle says whether
+ * it is on (`aria-pressed`, never colour alone), a channel with no
+ * picture still gets a recognisable mark, and a broken channel says so in
+ * words.
+ */
+describe('avatar toggles', () => {
+    function toggleFor(wrapper: ReturnType<typeof mountPicker>, name: string) {
+        return wrapper.findAll('[data-test="channel-toggle"]').find((button) => button.text().includes(name));
+    }
+
+    it('renders each channel as a toggle button that reports its state and emits the new selection', async () => {
+        const wrapper = mountPicker(['i-1']);
+
+        expect(toggleFor(wrapper, 'First')?.attributes('aria-pressed')).toBe('true');
+        expect(toggleFor(wrapper, 'Second')?.attributes('aria-pressed')).toBe('false');
+
+        await toggleFor(wrapper, 'Second')!.trigger('click');
+        expect(wrapper.emitted('update:modelValue')?.at(-1)).toEqual([['i-1', 'i-2']]);
+
+        await toggleFor(wrapper, 'First')!.trigger('click');
+        expect(wrapper.emitted('update:modelValue')?.at(-1)).toEqual([[]]);
+    });
+
+    it("shows the channel's picture, or its initials when it has none", () => {
+        const withPicture = { ...integration('i-1', 'First'), picture: 'https://cdn.test/a.png' };
+        const wrapper = mount(ChannelPicker, {
+            props: { integrations: [withPicture, integration('i-2', 'Second Channel')], providers: PROVIDERS, sets: [], modelValue: [] },
+        });
+
+        expect(toggleFor(wrapper, 'First')!.find('img').attributes('src')).toBe('https://cdn.test/a.png');
+        expect(toggleFor(wrapper, 'Second Channel')!.find('[data-test="channel-initials"]').text()).toBe('SC');
+    });
+
+    it('names the network in the accessible label, not only in the corner mark', () => {
+        const provider = { identifier: 'fake', name: 'Fake Network' } as Provider;
+        const wrapper = mount(ChannelPicker, {
+            props: { integrations: [integration('i-1', 'First')], providers: [provider], sets: [], modelValue: [] },
+        });
+
+        expect(toggleFor(wrapper, 'First')!.attributes('aria-label')).toBe('First · Fake Network');
+    });
+
+    it('says in words that a channel needs reconnecting', () => {
+        const broken = { ...integration('i-1', 'First'), refresh_needed: true };
+        const wrapper = mount(ChannelPicker, { props: { integrations: [broken], providers: PROVIDERS, sets: [], modelValue: [] } });
+
+        expect(toggleFor(wrapper, 'First')!.text()).toContain(en.channels.status.refreshNeeded);
+    });
+
+    it('links to the channels page in a new tab, so the unsaved post survives connecting one', () => {
+        const wrapper = mountPicker();
+        const link = wrapper.find('a[data-test="connect-channel"]');
+
+        expect(link.attributes('href')).toBe('/channels');
+        expect(link.attributes('target')).toBe('_blank');
+        expect(link.text()).toBe(en.editor.picker.connect);
+    });
+});

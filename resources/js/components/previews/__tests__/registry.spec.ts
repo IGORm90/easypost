@@ -18,7 +18,7 @@ import GenericIcon from '../icons/GenericIcon.vue';
  * The registry is the ONLY place allowed to know that "telegram" maps to
  * a specific component — see components/previews/registry.ts's docblock
  * and the task-26 brief. Every component above the preview (PreviewPane,
- * PostEditorModal, ...) must go through `resolvePreview()` rather than
+ * PostEditor, ...) must go through `resolvePreview()` rather than
  * branching on a provider's identifier itself.
  */
 it('exposes every known provider identifier in the registry map', () => {

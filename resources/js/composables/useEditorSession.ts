@@ -2,7 +2,7 @@ import { computed, reactive, ref, type Ref } from 'vue';
 import { isAxiosError } from 'axios';
 import { api } from '../api/client';
 import { useMediaStore } from '../stores/media';
-import type { ChannelDraft, PostGroupApi, RepeatRule, SaveType, SignatureDto } from '../components/editor/types';
+import type { ChannelDraft, PostGroupApi, PostSegment, RepeatRule, SaveType, SignatureDto } from '../components/editor/types';
 
 /**
  * What a save attempt came to. The composable never emits or closes
@@ -20,6 +20,22 @@ export type SaveOutcome = 'saved' | 'needs-confirm' | 'locked' | 'invalid' | 'fa
 export const SIGNATURE_SEPARATOR = '\n\n';
 
 const SEGMENT_ERROR_PATH = /^posts\.(\d+)\.value\.(\d+)(?:\.(content|media_ids))?$/;
+
+function emptySegment(): PostSegment {
+    return { content: '', media_ids: [] };
+}
+
+/** A deep copy: a channel's thread must never share arrays with the shared thread or with another channel. */
+function copySegments(segments: PostSegment[]): PostSegment[] {
+    return segments.map((segment) => ({ content: segment.content, media_ids: [...segment.media_ids] }));
+}
+
+function sameSegments(a: PostSegment[], b: PostSegment[]): boolean {
+    return (
+        a.length === b.length &&
+        a.every((segment, index) => segment.content === b[index].content && segment.media_ids.join('\u0000') === b[index].media_ids.join('\u0000'))
+    );
+}
 
 /**
  * One post being composed, from open to save: the draft model, the
@@ -51,7 +67,15 @@ export function useEditorSession(options: { groupId: () => string | null; signat
     const selectedChannelIds = ref<string[]>([]);
     const channelDrafts = reactive<Record<string, ChannelDraft>>({});
     const activeChannelId = ref<string | null>(null);
-    const commonContent = ref('');
+    /**
+     * The shared thread every channel follows until it is detached: text,
+     * media and replies alike. It used to be text only, with media and
+     * replies living on each channel's tab — which meant attaching one
+     * picture to three channels took three trips to three tabs.
+     */
+    const commonSegments = ref<PostSegment[]>([emptySegment()]);
+    /** The shared thread's first message — what the composer's main field shows. */
+    const commonContent = computed(() => commonSegments.value[0]?.content ?? '');
     const selectedTags = ref<string[]>([]);
     const publishDate = ref<string | null>(null);
     // `unit: null` is "does not repeat" — the same single flag the API uses.
@@ -80,6 +104,8 @@ export function useEditorSession(options: { groupId: () => string | null; signat
      * the text, and therefore this flag, unchanged.
      */
     const loadedFromServer = ref(false);
+    /** The opened group was a draft: the publication card opens on "draft", so a re-save never schedules it by surprise. */
+    const loadedAsDraft = ref(false);
 
     /** Whether the header should say "edit": keyed off the verb the next save will use, not the prop. */
     const isEditing = computed(() => effectiveGroupId.value !== null);
@@ -92,7 +118,17 @@ export function useEditorSession(options: { groupId: () => string | null; signat
     }
 
     function newDraft(): ChannelDraft {
-        return { segments: [{ content: commonContent.value, media_ids: [] }], signatureId: null, settings: {}, dirty: false };
+        return { segments: copySegments(commonSegments.value), signatureId: null, settings: {}, dirty: false };
+    }
+
+    /** Copies every channel still in sync over from the shared thread. */
+    function mirrorCommon(): void {
+        for (const id of selectedChannelIds.value) {
+            const draft = channelDrafts[id];
+            if (draft && !draft.dirty) {
+                draft.segments = copySegments(commonSegments.value);
+            }
+        }
     }
 
     /**
@@ -118,28 +154,26 @@ export function useEditorSession(options: { groupId: () => string | null; signat
         }
     }
 
-    /** Typing in the shared field mirrors into every channel the user has not edited on its own tab. */
-    function setCommonContent(value: string): void {
-        commonContent.value = value;
-
-        for (const id of selectedChannelIds.value) {
-            const draft = channelDrafts[id];
-            if (draft && !draft.dirty) {
-                draft.segments = [{ content: value, media_ids: draft.segments[0]?.media_ids ?? [] }];
-            }
-        }
+    /** Replaces the shared thread and mirrors it into every channel still in sync. */
+    function setCommonSegments(segments: PostSegment[]): void {
+        commonSegments.value = segments.length > 0 ? copySegments(segments) : [emptySegment()];
+        mirrorCommon();
     }
 
-    function contentChanged(previous: ChannelDraft['segments'], next: ChannelDraft['segments']): boolean {
-        return previous.length !== next.length || next.some((segment, index) => segment.content !== previous[index]?.content);
+    /** Typing in the main field: only the shared thread's first message changes. */
+    function setCommonContent(value: string): void {
+        const [first, ...rest] = commonSegments.value;
+        setCommonSegments([{ content: value, media_ids: first?.media_ids ?? [] }, ...rest]);
     }
 
     /**
-     * Only a genuine TEXT edit (typing, adding/removing a thread segment)
-     * marks a channel as diverged from the shared field — never a
-     * media-only change, or attaching an image would silently freeze that
-     * channel's mirroring (Task 29 review, finding 5). `dirty` only ever
-     * goes false → true.
+     * Any edit of a channel's own copy — text, media or a reply — makes it
+     * that channel's own version. This reverses Task 29's finding 5 ("a
+     * media-only change must not freeze sync") on purpose: the shared
+     * thread now carries media too, so a channel still in sync gets its
+     * media overwritten by the next shared edit, and an attachment made
+     * on the channel alone would silently vanish. The channel's editor is
+     * only offered after `detach()` anyway; this is the backstop.
      */
     function updateSegments(channelId: string, segments: ChannelDraft['segments']): void {
         const draft = channelDrafts[channelId];
@@ -147,11 +181,35 @@ export function useEditorSession(options: { groupId: () => string | null; signat
             return;
         }
 
-        if (contentChanged(draft.segments, segments)) {
+        draft.dirty = true;
+        draft.segments = segments;
+    }
+
+    /** Gives a channel its own version, starting from what it shows right now. */
+    function detach(channelId: string): void {
+        const draft = channelDrafts[channelId];
+        if (draft) {
             draft.dirty = true;
         }
+    }
 
-        draft.segments = segments;
+    /** Throws a channel's own version away; it follows the shared thread again. */
+    function reattach(channelId: string): void {
+        const draft = channelDrafts[channelId];
+        if (draft) {
+            draft.dirty = false;
+            draft.segments = copySegments(commonSegments.value);
+        }
+    }
+
+    /** The "Signature" setting of the whole post: the same signature on every selected channel. */
+    function setSignatureForAll(signatureId: string | null): void {
+        for (const id of selectedChannelIds.value) {
+            const draft = channelDrafts[id];
+            if (draft) {
+                draft.signatureId = signatureId;
+            }
+        }
     }
 
     /**
@@ -201,27 +259,31 @@ export function useEditorSession(options: { groupId: () => string | null; signat
             delete channelDrafts[key];
         }
         activeChannelId.value = null;
-        commonContent.value = '';
+        commonSegments.value = [emptySegment()];
         selectedTags.value = [];
         publishDate.value = null;
         repeat.value = { unit: null, interval: 1, until: null };
         groupLocked.value = false;
         pendingSaveType.value = null;
         loadedFromServer.value = false;
+        loadedAsDraft.value = false;
         shareToken.value = null;
     }
 
     /**
-     * Loads an existing group. Every channel comes back `dirty`: its text
-     * is real, previously-saved content and must never be overwritten by
-     * the (empty at load time) shared field. `signatureId` always starts
-     * unset — the API cannot say which signature produced the stored
-     * text, so one is never guessed at or doubled.
+     * Loads an existing group. The first channel's thread becomes the
+     * shared thread; every channel whose saved thread is identical stays
+     * in sync with it, and any other comes back detached. Either way no
+     * saved text can be overwritten by the shared field — a channel only
+     * follows it when it already says exactly the same. `signatureId`
+     * always starts unset — the API cannot say which signature produced
+     * the stored text, so one is never guessed at or doubled.
      */
     async function loadGroup(id: string): Promise<void> {
         const { data } = await api.get<PostGroupApi>(`/posts/${id}`);
 
         loadedFromServer.value = true;
+        loadedAsDraft.value = data.state === 'DRAFT';
         shareToken.value = data.share_token;
         selectedTags.value = [...data.tags];
         publishDate.value = data.publish_date;
@@ -245,14 +307,17 @@ export function useEditorSession(options: { groupId: () => string | null; signat
         // selected" highlighting resolve without fetching a page first.
         media.hydrate(data.posts.flatMap((post) => post.value.flatMap((segment) => segment.media ?? [])));
 
-        for (const post of data.posts) {
+        const threads = data.posts.map((post) => post.value.map((segment) => ({ content: segment.content, media_ids: segment.media_ids ?? [] })));
+        commonSegments.value = threads[0] ? copySegments(threads[0]) : [emptySegment()];
+
+        data.posts.forEach((post, index) => {
             channelDrafts[post.integration_id] = {
-                segments: post.value.map((segment) => ({ content: segment.content, media_ids: segment.media_ids ?? [] })),
+                segments: threads[index],
                 signatureId: null,
                 settings: post.settings ?? {},
-                dirty: true,
+                dirty: !sameSegments(threads[index], commonSegments.value),
             };
-        }
+        });
 
         activeChannelId.value = selectedChannelIds.value[0] ?? null;
     }
@@ -414,11 +479,13 @@ export function useEditorSession(options: { groupId: () => string | null; signat
         channelDrafts,
         activeChannelId,
         commonContent,
+        commonSegments: computed(() => commonSegments.value),
         selectedTags,
         publishDate,
         repeat,
         shareToken,
         loadedFromServer,
+        loadedAsDraft: computed(() => loadedAsDraft.value),
         pendingSaveType: computed(() => pendingSaveType.value),
         locked: computed(() => groupLocked.value),
         isEditing,
@@ -429,7 +496,11 @@ export function useEditorSession(options: { groupId: () => string | null; signat
         cancel,
         setChannels,
         setCommonContent,
+        setCommonSegments,
         updateSegments,
+        detach,
+        reattach,
+        setSignatureForAll,
         setSettings,
         signatureFor,
         previewSegments,

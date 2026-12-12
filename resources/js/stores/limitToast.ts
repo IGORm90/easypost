@@ -10,7 +10,7 @@ interface LimitToastState {
 /**
  * Global state for the "plan limit approaching" warning toast (Task 36).
  * Deliberately separate from any one page's local `Toast` usage
- * (Channels/Index.vue, PostEditorModal.vue, ...): a 402 can originate
+ * (Channels/Index.vue, PostEditor.vue, ...): a 402 can originate
  * from a channel connect, a post save, or a media upload — three
  * different components — and the warning belongs to the application, not
  * to whichever one happened to make the request. `api/client.ts`'s

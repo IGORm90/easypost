@@ -2,7 +2,7 @@
 // The global "plan limit reached" warning (Task 36) — see
 // stores/limitToast.ts's docblock for why this is one singleton,
 // mounted once in AppLayout.vue, rather than something each page wires
-// up itself the way ChannelsIndex/PostEditorModal do for their own
+// up itself the way ChannelsIndex/PostEditor do for their own
 // local errors. `variant="warning"`, never `danger` (color.md §1 — "at
 // your limit" is not "this action failed": the request was rejected
 // before anything was attempted, and the toast's own message already

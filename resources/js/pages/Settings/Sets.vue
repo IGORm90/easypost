@@ -18,7 +18,7 @@ import type { SetDto } from '../../components/editor/types';
  * could only be created through the API by hand.
  *
  * Like TagManager.vue it owns its own list rather than reaching for a
- * store: PostEditorModal.vue already fetches `/sets` independently for
+ * store: PostEditor.vue already fetches `/sets` independently for
  * its own picker, and a third source of truth would be one more thing to
  * keep in step for no gain — the editor refetches when it opens anyway.
  *

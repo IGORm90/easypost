@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, ref } from 'vue';
+import { computed, ref, watch } from 'vue';
 import { useI18n } from 'vue-i18n';
 import Button from '../ui/Button.vue';
 import RepeatControl from './RepeatControl.vue';
@@ -8,14 +8,19 @@ import { utcIsoToZonedInput, zonedInputToUtcIso } from '../../utils/zonedDateTim
 import type { Integration } from '../../stores/integrations';
 import type { RepeatRule } from './types';
 
+type PublishMode = 'now' | 'schedule' | 'draft';
+
 /**
- * The publish-date picker, the "find a free slot" helper (`GET
- * /api/posts/find-slot`), and the three save actions (draft / schedule /
- * publish now) the task-25 brief asks for. `modelValue` is the
- * `publish_date` as a UTC ISO string (or `null` — no date chosen yet);
- * everything else about *what* gets saved lives in the parent
- * (PostEditorModal.vue), this component only ever emits which of the
- * three actions the user picked.
+ * The composer's "Publication" card (variant A): how to save — now, at a
+ * time, or as a draft — chosen once, then ONE primary button that says
+ * exactly what it is about to do, the moment included ("Schedule for
+ * Aug 20, 12:00"). It replaced a footer of three side-by-side buttons
+ * whose blue one sat disabled with no word as to why.
+ *
+ * The emits are unchanged — `save-draft` / `save-schedule` / `save-now`
+ * — so everything about *what* gets saved still lives in the parent
+ * (PostEditor.vue and its session). `modelValue` is `publish_date`
+ * as a UTC ISO string, or `null` while no date is chosen.
  */
 const props = defineProps<{
     modelValue: string | null;
@@ -23,12 +28,14 @@ const props = defineProps<{
     saving: boolean;
     /** The signed-in user's profile timezone (`auth.user.timezone`) — same value `CalendarGrid.vue` renders every entry in, so a date picked here lands on the exact slot the calendar shows it at. */
     timezone: string;
-    /** Disables every save action — currently only "no channel selected" (see PostEditorModal.vue). */
+    /** Disables every save action — currently only "no channel selected" (see PostEditor.vue). */
     disabled?: boolean;
-    /** Shown just above the save buttons — e.g. "saving now creates a new post" after a 409 (see PostEditorModal.vue). */
+    /** Shown just above the save buttons — e.g. "saving now creates a new post" after a 409 (see PostEditor.vue). */
     notice?: string | null;
     /** Block 4: the post's recurrence rule. Repeating IS part of scheduling, which is why it lives in this component rather than beside it. */
     repeat: RepeatRule;
+    /** Which choice the card opens on: an existing draft opens on "draft", so saving it again never schedules it by surprise. */
+    initialMode?: PublishMode;
 }>();
 
 const emit = defineEmits<{
@@ -41,7 +48,64 @@ const emit = defineEmits<{
 
 const { t, locale } = useI18n();
 
+const MODES: PublishMode[] = ['now', 'schedule', 'draft'];
+const MODE_LABEL: Record<PublishMode, string> = { now: 'editor.publish.modeNow', schedule: 'editor.publish.modeSchedule', draft: 'editor.publish.modeDraft' };
+
+const mode = ref<PublishMode>(props.initialMode ?? 'schedule');
+
+watch(
+    () => props.initialMode,
+    (next) => {
+        mode.value = next ?? 'schedule';
+    },
+);
+
+/**
+ * With one channel there is nothing to choose: the slot is that channel's.
+ * The select only appears once there are several — and then starts on the
+ * first rather than on an empty "choose a channel" that disabled the
+ * button next to it.
+ */
 const slotIntegrationId = ref<string>('');
+const slotTarget = computed(() =>
+    props.integrations.some((integration) => integration.id === slotIntegrationId.value) ? slotIntegrationId.value : (props.integrations[0]?.id ?? ''),
+);
+
+const whenLabel = computed(() =>
+    props.modelValue
+        ? new Intl.DateTimeFormat(locale.value, {
+              day: 'numeric',
+              month: 'short',
+              hour: '2-digit',
+              minute: '2-digit',
+              timeZone: props.timezone,
+          }).format(new Date(props.modelValue))
+        : null,
+);
+
+const primaryLabel = computed(() => {
+    if (mode.value === 'now') {
+        return t('editor.actions.publishNow');
+    }
+
+    if (mode.value === 'draft') {
+        return t('editor.actions.saveDraft');
+    }
+
+    return whenLabel.value ? t('editor.publish.scheduleFor', { when: whenLabel.value }) : t('editor.actions.schedule');
+});
+
+const primaryDisabled = computed(() => props.disabled || (mode.value === 'schedule' && (!props.modelValue || repeatIncomplete.value)));
+
+function submit(): void {
+    if (mode.value === 'now') {
+        emit('save-now');
+    } else if (mode.value === 'draft') {
+        emit('save-draft');
+    } else {
+        emit('save-schedule');
+    }
+}
 const findingSlot = ref(false);
 const slotError = ref(false);
 
@@ -91,7 +155,7 @@ const localValue = computed({
 const repeatIncomplete = computed(() => props.repeat.unit !== null && !props.repeat.until);
 
 async function findSlot(): Promise<void> {
-    if (!slotIntegrationId.value) {
+    if (!slotTarget.value) {
         return;
     }
 
@@ -100,7 +164,7 @@ async function findSlot(): Promise<void> {
 
     try {
         const { data } = await api.get<{ publish_date: string; publish_dates?: string[] }>('/posts/find-slot', {
-            params: { integration_id: slotIntegrationId.value, count: SLOT_OPTIONS },
+            params: { integration_id: slotTarget.value, count: SLOT_OPTIONS },
         });
         slotOptions.value = data.publish_dates?.length ? data.publish_dates : [data.publish_date];
         emit('update:modelValue', data.publish_date);
@@ -113,76 +177,87 @@ async function findSlot(): Promise<void> {
 </script>
 
 <template>
-    <!-- «Кобальт»: one footer row — date, slot finder, repeat — with the
-         save actions pinned to the right; it wraps on narrow screens. -->
-    <div class="flex flex-1 flex-wrap items-end gap-x-4 gap-y-3">
-        <div v-if="integrations.length > 0" class="flex flex-wrap items-end gap-2">
+    <section class="flex flex-col gap-4 rounded-lg border border-border bg-surface p-5">
+        <h2 class="text-[15px] font-semibold text-text">{{ t('editor.publish.title') }}</h2>
+
+        <!-- The chosen mode is state, not action: surface + weight +
+             aria-pressed, never --primary (color.md §3.1). -->
+        <div data-test="publish-mode" role="group" :aria-label="t('editor.publish.modeLabel')" class="grid grid-cols-3 overflow-hidden rounded-xl border border-border-strong">
+            <button
+                v-for="option in MODES"
+                :key="option"
+                type="button"
+                class="border-l border-border-strong py-2 text-[13px] transition first:border-l-0 focus:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-primary"
+                :class="mode === option ? 'bg-surface-2 font-semibold text-text' : 'bg-surface text-muted hover:text-text'"
+                :aria-pressed="mode === option"
+                @click="mode = option"
+            >
+                {{ t(MODE_LABEL[option]) }}
+            </button>
+        </div>
+
+        <template v-if="mode !== 'now'">
             <div class="flex flex-col gap-1">
-                <label for="slot-integration" class="text-xs font-medium text-muted">{{ t('editor.schedule.findSlotFor') }}</label>
-                <select
-                    id="slot-integration"
-                    v-model="slotIntegrationId"
-                    class="rounded-xl border border-border-strong bg-surface px-2 py-1.5 text-sm text-text focus:outline-none focus:ring-2 focus:ring-primary"
-                >
-                    <option value="">{{ t('editor.schedule.chooseChannel') }}</option>
-                    <option v-for="integration in integrations" :key="integration.id" :value="integration.id">
-                        {{ integration.name }}
-                    </option>
-                </select>
+                <label for="publish-date" class="text-xs font-medium text-muted">{{ t('editor.schedule.publishDate') }}</label>
+                <input
+                    id="publish-date"
+                    v-model="localValue"
+                    type="datetime-local"
+                    class="w-full rounded-xl border border-border-strong bg-surface px-3 py-2 font-mono text-[13px] text-text focus:outline-none focus:ring-2 focus:ring-primary"
+                />
+                <p class="text-[11px] text-muted">{{ t('editor.schedule.timezoneHint', { tz: timezone }) }}</p>
             </div>
-            <Button variant="secondary" type="button" :loading="findingSlot" :disabled="!slotIntegrationId" @click="findSlot">
-                {{ t('editor.schedule.findSlot') }}
-            </Button>
-            <p v-if="slotError" class="text-sm text-danger">{{ t('editor.schedule.findSlotError') }}</p>
-            <div v-if="slotOptions.length > 1" class="flex flex-wrap gap-1.5" role="group" :aria-label="t('editor.schedule.freeSlots')">
-                <button
-                    v-for="option in slotOptions"
-                    :key="option"
-                    type="button"
-                    data-test="slot-option"
-                    class="rounded-xl border px-2.5 py-1.5 font-mono text-xs transition focus:outline-none focus-visible:ring-2 focus-visible:ring-primary"
-                    :class="isChosen(option) ? 'border-text bg-surface-2 font-semibold text-text' : 'border-border-strong bg-surface text-muted hover:text-text'"
-                    :aria-pressed="isChosen(option)"
-                    @click="emit('update:modelValue', option)"
-                >
-                    {{ slotLabel(option) }}
-                </button>
+
+            <div v-if="integrations.length > 0" class="flex flex-col gap-2 rounded-xl border border-border bg-surface-2 p-3">
+                <div class="flex flex-wrap items-end gap-2">
+                    <div v-if="integrations.length > 1" class="flex min-w-0 flex-1 flex-col gap-1">
+                        <label for="slot-integration" class="text-xs font-medium text-muted">{{ t('editor.schedule.findSlotFor') }}</label>
+                        <select
+                            id="slot-integration"
+                            :value="slotTarget"
+                            class="rounded-xl border border-border-strong bg-surface px-2 py-1.5 text-sm text-text focus:outline-none focus:ring-2 focus:ring-primary"
+                            @change="slotIntegrationId = ($event.target as HTMLSelectElement).value"
+                        >
+                            <option v-for="integration in integrations" :key="integration.id" :value="integration.id">
+                                {{ integration.name }}
+                            </option>
+                        </select>
+                    </div>
+                    <p v-else class="min-w-0 flex-1 text-xs text-muted">{{ t('editor.publish.slotHint') }}</p>
+                    <Button data-test="find-slot" variant="secondary" type="button" :loading="findingSlot" @click="findSlot">
+                        {{ t('editor.schedule.findSlot') }}
+                    </Button>
+                </div>
+                <p v-if="slotError" class="text-sm text-danger">{{ t('editor.schedule.findSlotError') }}</p>
+                <div v-if="slotOptions.length > 1" class="flex flex-wrap gap-1.5" role="group" :aria-label="t('editor.schedule.freeSlots')">
+                    <button
+                        v-for="option in slotOptions"
+                        :key="option"
+                        type="button"
+                        data-test="slot-option"
+                        class="rounded-xl border px-2.5 py-1.5 font-mono text-xs transition focus:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+                        :class="isChosen(option) ? 'border-text bg-surface font-semibold text-text' : 'border-border-strong bg-surface text-muted hover:text-text'"
+                        :aria-pressed="isChosen(option)"
+                        @click="emit('update:modelValue', option)"
+                    >
+                        {{ slotLabel(option) }}
+                    </button>
+                </div>
             </div>
-        </div>
 
-        <div class="order-first flex flex-col gap-1">
-            <label for="publish-date" class="text-xs font-medium text-muted">{{ t('editor.schedule.publishDate') }}</label>
-            <input
-                id="publish-date"
-                v-model="localValue"
-                type="datetime-local"
-                class="w-full rounded-xl border border-border-strong bg-surface px-3 py-2 font-mono text-[13px] text-text focus:outline-none focus:ring-2 focus:ring-primary sm:w-auto"
-            />
-            <p class="text-[11px] text-muted">{{ t('editor.schedule.timezoneHint', { tz: timezone }) }}</p>
-        </div>
-
-        <RepeatControl :model-value="repeat" :timezone="timezone" @update:model-value="emit('update:repeat', $event)" />
-
-        <p v-if="repeatIncomplete" class="text-sm text-muted">{{ t('editor.repeat.needsEnd') }}</p>
+            <RepeatControl :model-value="repeat" :timezone="timezone" @update:model-value="emit('update:repeat', $event)" />
+            <p v-if="repeatIncomplete" class="text-sm text-muted">{{ t('editor.repeat.needsEnd') }}</p>
+        </template>
 
         <!-- --muted, not --warning (color.md §3.8, final review Important
-             9): this notice shares a screen with accent-tinted avatars,
-             and --warning is reserved there for the plan-limit toast. -->
+             9): --warning is reserved on this screen for the plan-limit toast. -->
         <p v-if="notice" class="text-sm text-muted">{{ notice }}</p>
 
-        <!-- «Кобальт»: "Schedule" is the composer's one primary action —
-             it is what this screen exists for. "Publish now" is a secondary
-             alternative, not the default, so it no longer competes in blue. -->
-        <div class="ml-auto flex flex-wrap gap-2">
-            <Button variant="secondary" type="button" :loading="saving" :disabled="disabled" @click="emit('save-draft')">
-                {{ t('editor.actions.saveDraft') }}
-            </Button>
-            <Button variant="secondary" type="button" :loading="saving" :disabled="disabled" @click="emit('save-now')">
-                {{ t('editor.actions.publishNow') }}
-            </Button>
-            <Button variant="primary" type="button" :loading="saving" :disabled="disabled || !modelValue || repeatIncomplete" @click="emit('save-schedule')">
-                {{ t('editor.actions.schedule') }}
-            </Button>
-        </div>
-    </div>
+        <!-- The composer's one primary action (color.md §3.1). -->
+        <Button data-test="publish-primary" variant="primary" type="button" class="w-full py-3 text-[15px]" :loading="saving" :disabled="primaryDisabled" @click="submit">
+            {{ primaryLabel }}
+        </Button>
+        <p v-if="mode === 'schedule' && !modelValue && !disabled" class="-mt-2 text-center text-xs text-muted">{{ t('editor.publish.needsDate') }}</p>
+        <p data-test="publish-summary" class="-mt-2 text-center text-xs text-muted">{{ t('editor.publish.channelCount', { count: integrations.length }) }}</p>
+    </section>
 </template>

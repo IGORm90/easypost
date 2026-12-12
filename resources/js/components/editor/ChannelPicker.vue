@@ -3,6 +3,7 @@ import { computed, ref, watch } from 'vue';
 import { useI18n } from 'vue-i18n';
 import Button from '../ui/Button.vue';
 import Input from '../ui/Input.vue';
+import ChannelAvatar from './ChannelAvatar.vue';
 import type { Integration, Provider } from '../../stores/integrations';
 import type { SetDto } from './types';
 
@@ -98,62 +99,89 @@ function submitSetName(): void {
 </script>
 
 <template>
+    <!--
+        Variant A: a row of avatar toggles above the text. Each one is a real
+        <button> with `aria-pressed`; "on" is drawn as a ring in --text plus
+        full opacity — state, not action, so never --primary (color.md §3.1).
+    -->
     <div class="flex flex-col gap-3">
-        <div v-if="hasSets" class="flex flex-col gap-1.5">
-            <span class="text-xs font-medium text-muted">{{ t('editor.picker.sets') }}</span>
-            <div class="flex flex-wrap gap-1.5">
+        <div class="flex flex-wrap items-center gap-x-3 gap-y-2">
+            <h2 class="text-[13px] font-semibold text-text">{{ t('editor.picker.channels') }}</h2>
+            <template v-if="hasSets">
+                <span class="text-xs text-muted">{{ t('editor.picker.sets') }}:</span>
                 <button
                     v-for="set in sets"
                     :key="set.id"
                     type="button"
                     class="rounded-xl border px-2.5 py-1 text-xs transition focus:outline-none focus-visible:ring-2 focus-visible:ring-primary"
-                    :class="isSetFullySelected(set) ? 'border-primary text-text' : 'border-border text-muted hover:text-text'"
+                    :class="isSetFullySelected(set) ? 'border-text bg-surface font-semibold text-text' : 'border-border-strong bg-surface text-muted hover:text-text'"
                     :aria-pressed="isSetFullySelected(set)"
                     @click="applySet(set)"
                 >
                     {{ set.name }}
                 </button>
-            </div>
+            </template>
+            <button
+                v-if="canSaveSet && setName === null"
+                type="button"
+                class="ml-auto text-xs text-primary underline focus:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+                @click="setName = ''"
+            >
+                {{ t('sets.saveAsSet') }}
+            </button>
         </div>
 
-        <div class="flex flex-col gap-1.5">
-            <span class="text-xs font-medium text-muted">{{ t('editor.picker.channels') }}</span>
-            <p v-if="integrations.length === 0" class="text-sm text-muted">{{ t('editor.picker.empty') }}</p>
-            <!-- «Кобальт»: a checklist, one row per channel — name over the
-                 network (or a reconnect warning), the row tinted while it is
-                 selected. -->
-            <label
+        <form v-if="setName !== null" data-test="save-set-form" class="flex flex-wrap items-end gap-2" @submit.prevent="submitSetName">
+            <div data-test="save-set-name" class="min-w-48 flex-1">
+                <Input v-model="setName" :label="t('sets.saveAsSetName')" />
+            </div>
+            <!-- secondary, not primary: the editor's own save button
+                 is this screen's primary action (color.md §3.1). -->
+            <Button type="submit" variant="secondary" :disabled="trimmedSetName === ''">{{ t('sets.save') }}</Button>
+            <Button variant="ghost" @click="setName = null">{{ t('sets.cancel') }}</Button>
+        </form>
+
+        <p v-if="integrations.length === 0" class="text-sm text-muted">{{ t('editor.picker.empty') }}</p>
+
+        <div class="flex flex-wrap gap-x-5 gap-y-3">
+            <button
                 v-for="integration in integrations"
                 :key="integration.id"
-                class="flex cursor-pointer items-center gap-2.5 rounded-xl px-2 py-2 text-[13px] text-text hover:bg-surface-2"
-                :class="isSelected(integration.id) ? 'bg-surface-2' : ''"
+                type="button"
+                data-test="channel-toggle"
+                class="flex w-20 flex-col items-center gap-1.5 rounded-xl p-1 transition focus:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+                :class="isSelected(integration.id) ? '' : 'opacity-60 hover:opacity-100'"
+                :aria-pressed="isSelected(integration.id)"
+                :aria-label="`${integration.name} · ${providerName(integration.provider_identifier)}`"
+                @click="toggle(integration.id)"
             >
-                <input
-                    type="checkbox"
-                    class="h-4 w-4 rounded border-border-strong text-primary focus:ring-primary"
-                    :checked="isSelected(integration.id)"
-                    @change="toggle(integration.id)"
-                />
-                <span class="flex min-w-0 flex-col">
-                    <span class="truncate font-medium">{{ integration.name }}</span>
-                    <span v-if="integration.refresh_needed" class="truncate text-[11px] text-danger">{{ t('channels.status.refreshNeeded') }}</span>
-                    <span v-else class="truncate text-[11px] text-muted">{{ providerName(integration.provider_identifier) }}</span>
+                <span class="rounded-full" :class="isSelected(integration.id) ? 'ring-2 ring-text ring-offset-2 ring-offset-bg' : ''">
+                    <ChannelAvatar :name="integration.name" :picture="integration.picture" :provider-identifier="integration.provider_identifier" />
                 </span>
-            </label>
-        </div>
+                <span class="w-full truncate text-center text-xs" :class="isSelected(integration.id) ? 'font-semibold text-text' : 'text-muted'">
+                    {{ integration.name }}
+                </span>
+                <span v-if="integration.refresh_needed" class="w-full truncate text-center text-[11px] text-danger">{{ t('channels.status.refreshNeeded') }}</span>
+            </button>
 
-        <div v-if="canSaveSet">
-            <Button v-if="setName === null" variant="ghost" @click="setName = ''">{{ t('sets.saveAsSet') }}</Button>
-
-            <form v-else data-test="save-set-form" class="flex flex-wrap items-end gap-2" @submit.prevent="submitSetName">
-                <div data-test="save-set-name" class="min-w-48 flex-1">
-                    <Input v-model="setName" :label="t('sets.saveAsSetName')" />
-                </div>
-                <!-- secondary, not primary: the editor's own save button
-                     is this screen's primary action (color.md §3.1). -->
-                <Button type="submit" variant="secondary" :disabled="trimmedSetName === ''">{{ t('sets.save') }}</Button>
-                <Button variant="ghost" @click="setName = null">{{ t('sets.cancel') }}</Button>
-            </form>
+            <!--
+                A new tab, not a router-link: the channels page is a page,
+                and navigating to it from inside the editor would unmount
+                this modal and the unsaved post with it — the same reason
+                the signatures link opens alongside (Task 1.5).
+            -->
+            <a
+                href="/channels"
+                target="_blank"
+                rel="noopener"
+                data-test="connect-channel"
+                class="flex w-20 flex-col items-center gap-1.5 rounded-xl p-1 text-muted hover:text-text focus:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+            >
+                <span class="flex h-12 w-12 items-center justify-center rounded-full border border-dashed border-border-strong" aria-hidden="true">
+                    <svg class="h-5 w-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round"><path d="M12 5v14M5 12h14" /></svg>
+                </span>
+                <span class="text-xs">{{ t('editor.picker.connect') }}</span>
+            </a>
         </div>
     </div>
 </template>

@@ -19,7 +19,7 @@ import GenericIcon from './icons/GenericIcon.vue';
  * (app/Social/ProviderRegistry.php): the ONE place that maps a
  * provider's identifier string to concrete behaviour — here, which Vue
  * component draws its preview. Every component above a preview
- * (PreviewPane.vue, PostEditorModal.vue, ...) must go through
+ * (PreviewPane.vue, PostEditor.vue, ...) must go through
  * `resolvePreview()` and MUST NOT branch on a provider's identifier
  * itself (`v-if="provider === 'telegram'"` or similar) — see this
  * project's frontend isolation guard,

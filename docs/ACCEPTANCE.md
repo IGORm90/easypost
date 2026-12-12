@@ -422,7 +422,7 @@ What closed it, in case a reader is looking for where each one went:
 | Surface | Routes | Caller |
 | --- | --- | --- |
 | Workspace creation | `POST /api/organizations` | `pages/Workspaces/Index.vue`, reached through Workspaces in the sidebar/mobile menu, links to `pages/Workspaces/Create.vue`; creation selects the new workspace and opens its calendar. The header switcher remains for selection. |
-| Comments | `GET`/`POST /api/posts/{group}/comments` | Task 1.6 — `components/posts/CommentThread.vue`, mounted as a section of `PostEditorModal.vue` for a saved group. Append-only, matching an API with no PUT and no DELETE. |
+| Comments | `GET`/`POST /api/posts/{group}/comments` | Task 1.6 — `components/posts/CommentThread.vue`, mounted under the "Comments" chip of `PostEditor.vue` (the /posts/:id/edit page) for a saved group. Append-only, matching an API with no PUT and no DELETE. |
 | Duplicate a post | `POST /api/posts/{group}/duplicate` | Task 1.2 — the calendar's post context menu. |
 | Impersonation | `POST /api/admin/impersonate/{user}`, `.../stop` | Task 1.7 — `pages/Admin/Users.vue` starts it, `components/admin/ImpersonationBanner.vue` shows it and stops it. Needed two new backend pieces of its own: `GET /api/admin/users` (there was no user list to pick from) and two new keys on `GET /api/auth/me` (`is_superadmin`, `impersonator`), without which the SPA could not tell it was impersonating at all. |
 | Share-link minting | `POST /api/posts/{group}/share` | Task 1.1 — the editor header and the calendar context menu. |

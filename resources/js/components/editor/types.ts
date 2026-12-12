@@ -49,7 +49,7 @@ export interface RepeatRule {
  * One selected channel's editable state inside the editor. `signatureId`
  * is a purely client-side choice — the backend has no column recording
  * which signature (if any) produced a chain's stored content, so it is
- * never inferred back out of loaded content (see PostEditorModal.vue's
+ * never inferred back out of loaded content (see PostEditor.vue's
  * docblock) and always starts unset, even when editing an existing group.
  */
 export interface ChannelDraft {
@@ -60,7 +60,7 @@ export interface ChannelDraft {
      * True once the user has typed inside this channel's own tab (or the
      * thread was loaded from an existing group). While false, the
      * channel's root segment mirrors the shared "default text" field
-     * live; PostEditorModal.vue is the only place that reads/writes it.
+     * live; PostEditor.vue is the only place that reads/writes it.
      */
     dirty: boolean;
 }
@@ -93,7 +93,7 @@ export interface PostGroupApi {
              * `created_at`, see `AttachedMedia`'s own docblock).
              * Present only when `posts.media` was eager-loaded
              * server-side, which it always is on this endpoint.
-             * `PostEditorModal.vue` feeds this into
+             * `PostEditor.vue` feeds this into
              * `useMediaStore().hydrate()` on load so `ThreadEditor.vue`'s
              * attached-media thumbnails and `MediaPicker.vue`'s
              * "already selected" state resolve correctly for media the

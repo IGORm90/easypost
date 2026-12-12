@@ -68,7 +68,7 @@ it('the explicit close button still closes even with ignoreBackdropClick=true', 
 
 // Final review, Important 11: Modal was not a dialog at all — no
 // role/aria-modal/aria-labelledby, no focus move or restore, no focus
-// trap and no Escape handler. PostEditorModal, a multi-minute
+// trap and no Escape handler. PostEditor, a multi-minute
 // composition, is built on it, and a keyboard user tabbing inside it
 // walked straight out behind the backdrop into the page underneath.
 it('announces itself as a modal dialog labelled by its own title', () => {
@@ -146,7 +146,7 @@ it('wraps Tab from the last focusable element back to the first, instead of lett
     w.unmount();
 });
 
-// Task 1.1 (share button): PostEditorModal needs a "Share" action beside
+// Task 1.1 (share button): PostEditor needs a "Share" action beside
 // the title, not buried in the body among the composer's own controls.
 // The slot is additive — the header of every existing caller, none of
 // which passes it, is byte-for-byte what it was.
@@ -173,7 +173,7 @@ it('leaves the header untouched when no actions slot is passed', () => {
     expect(header.findAll('button')).toHaveLength(1);
 });
 
-// Task 1.1 opens a share-link modal from inside PostEditorModal. Both are
+// Task 1.1 opens a share-link modal from inside PostEditor. Both are
 // Modals, both listened for Escape on `document`, and both reacted — so
 // one Escape dismissed the little dialog AND the multi-minute composition
 // behind it. Only the topmost open modal may answer Escape.
@@ -272,7 +272,7 @@ it('freezes the page behind it while open, and hands scrolling back on close', a
     document.body.style.overflow = '';
 });
 
-// ShareLinkModal opens from inside PostEditorModal. If each instance
+// ShareLinkModal opens from inside PostEditor. If each instance
 // simply cleared the lock on close, dismissing the small dialog would
 // unfreeze the page while the composer was still covering it.
 it('keeps the page frozen until the last of a stack of modals closes', async () => {

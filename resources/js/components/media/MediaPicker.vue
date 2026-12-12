@@ -58,7 +58,7 @@ watch(
         loadError.value = false;
 
         // `store.page === 0`, NOT `store.items.length === 0` (review
-        // finding 2): PostEditorModal.vue hydrates the store with an
+        // finding 2): PostEditor.vue hydrates the store with an
         // existing group's already-attached media before this picker
         // ever opens, so on the most common path — editing an existing
         // post and adding more media — `items` already has one or two

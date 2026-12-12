@@ -17,7 +17,7 @@ import type { SignatureDto } from '../../components/editor/types';
  * could only be created through the API by hand.
  *
  * Like TagManager.vue and Sets.vue it owns its own list rather than
- * reaching for a store: PostEditorModal.vue already fetches `/signatures`
+ * reaching for a store: PostEditor.vue already fetches `/signatures`
  * independently for its per-channel picker, and a third source of truth
  * would be one more thing to keep in step for no gain — the editor
  * refetches when it opens anyway.

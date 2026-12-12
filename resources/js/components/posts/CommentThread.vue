@@ -36,7 +36,7 @@ import { useAuthStore } from '../../stores/auth';
  *    at, so only the name is rendered.
  *
  * It talks to `api` directly instead of going through a store, the same
- * way PostEditorModal.vue loads its own group: the thread lives exactly
+ * way PostEditor.vue loads its own group: the thread lives exactly
  * as long as the modal around it, and nothing else in the app reads it.
  */
 const props = defineProps<{ groupId: string }>();

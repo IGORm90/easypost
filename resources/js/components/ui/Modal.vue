@@ -1,7 +1,7 @@
 <script lang="ts">
 /**
  * Every open modal, in the order it opened. Modals stack — Task 1.1
- * opens ShareLinkModal from inside PostEditorModal — and both listen for
+ * opens ShareLinkModal from inside PostEditor — and both listen for
  * Escape on `document`, so without this both answered a single press:
  * the small dialog closed AND the multi-minute composition behind it
  * went with it. Only the last entry here reacts.
@@ -19,7 +19,7 @@ const stack: symbol[] = [];
  * page's own inline styles were before the first of them took over.
  *
  * A count, not a boolean: ShareLinkModal opens from inside
- * PostEditorModal, and if each instance simply cleared the lock on close,
+ * PostEditor, and if each instance simply cleared the lock on close,
  * dismissing the little dialog would hand scrolling back to a page that
  * is still covered by the composer.
  *
@@ -77,7 +77,7 @@ import { useI18n } from 'vue-i18n';
 /**
  * `ignoreBackdropClick` defaults to `false`, preserving every existing
  * caller's behaviour exactly (a stray click outside still closes them).
- * PostEditorModal.vue (Task 25) is the first caller to opt in — an
+ * PostEditor.vue (Task 25) is the first caller to opt in — an
  * irreplaceable, multi-minute composition sitting behind a full-screen
  * backdrop should not be discardable by a single misplaced click, only
  * by the explicit close button or a deliberate in-form action.
