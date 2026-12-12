@@ -282,21 +282,6 @@ describe('editing an existing group', () => {
         expect(s.channelDrafts['int-3'].segments[0].content).toBe('its own text');
     });
 
-    it('remembers whether the opened group was a draft, so saving it again does not schedule it by surprise', async () => {
-        const draft = session('group-b');
-        await draft.s.open(noPrefetch);
-        expect(draft.s.loadedAsDraft.value).toBe(true);
-
-        groupFixtures['group-b'] = groupApi({ state: 'QUEUE', publish_date: '2026-09-01T09:00:00Z' });
-        const scheduled = session('group-b');
-        await scheduled.s.open(noPrefetch);
-        expect(scheduled.s.loadedAsDraft.value).toBe(false);
-
-        const fresh = session();
-        await fresh.s.open(noPrefetch);
-        expect(fresh.s.loadedAsDraft.value).toBe(false);
-    });
-
     it('never leaks a previous composition into the next group opened — Task 25 review, Finding 1', async () => {
         const { s, id } = session();
         await s.open(noPrefetch);

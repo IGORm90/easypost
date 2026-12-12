@@ -104,8 +104,6 @@ export function useEditorSession(options: { groupId: () => string | null; signat
      * the text, and therefore this flag, unchanged.
      */
     const loadedFromServer = ref(false);
-    /** The opened group was a draft: the publication card opens on "draft", so a re-save never schedules it by surprise. */
-    const loadedAsDraft = ref(false);
 
     /** Whether the header should say "edit": keyed off the verb the next save will use, not the prop. */
     const isEditing = computed(() => effectiveGroupId.value !== null);
@@ -266,7 +264,6 @@ export function useEditorSession(options: { groupId: () => string | null; signat
         groupLocked.value = false;
         pendingSaveType.value = null;
         loadedFromServer.value = false;
-        loadedAsDraft.value = false;
         shareToken.value = null;
     }
 
@@ -283,7 +280,6 @@ export function useEditorSession(options: { groupId: () => string | null; signat
         const { data } = await api.get<PostGroupApi>(`/posts/${id}`);
 
         loadedFromServer.value = true;
-        loadedAsDraft.value = data.state === 'DRAFT';
         shareToken.value = data.share_token;
         selectedTags.value = [...data.tags];
         publishDate.value = data.publish_date;
@@ -485,7 +481,6 @@ export function useEditorSession(options: { groupId: () => string | null; signat
         repeat,
         shareToken,
         loadedFromServer,
-        loadedAsDraft: computed(() => loadedAsDraft.value),
         pendingSaveType: computed(() => pendingSaveType.value),
         locked: computed(() => groupLocked.value),
         isEditing,

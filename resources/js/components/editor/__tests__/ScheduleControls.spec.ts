@@ -53,12 +53,12 @@ const primary = (wrapper: ReturnType<typeof mountCard>) => wrapper.get('[data-te
  * including when. The old footer offered three buttons side by side, and
  * the blue one was disabled with no word as to why.
  */
-it('offers the three ways to save as one choice, scheduling first', () => {
+it('offers "now" or "at a time" as one choice, scheduling first — a draft is not a third way to publish', () => {
     const wrapper = mountCard();
+    const options = wrapper.get('[data-test="publish-mode"]').findAll('button');
 
+    expect(options.map((option) => option.text())).toEqual([en.editor.publish.modeNow, en.editor.publish.modeSchedule]);
     expect(mode(wrapper, en.editor.publish.modeSchedule).attributes('aria-pressed')).toBe('true');
-    expect(mode(wrapper, en.editor.publish.modeNow).attributes('aria-pressed')).toBe('false');
-    expect(mode(wrapper, en.editor.publish.modeDraft).attributes('aria-pressed')).toBe('false');
 });
 
 it('names the moment on the schedule button, in the profile timezone', async () => {
@@ -90,22 +90,28 @@ it('publishes now without asking for a date', async () => {
     expect(wrapper.emitted('save-now')).toHaveLength(1);
 });
 
-it('saves a draft, with or without a date', async () => {
+/*
+ * Saving a draft is not a way to publish, so it is not a tab beside "now"
+ * and "at a time": it is a quieter button under the primary one, there in
+ * either mode, and never blocked by a missing date.
+ */
+it.each([
+    ['at a time', en.editor.publish.modeSchedule],
+    ['now', en.editor.publish.modeNow],
+])('saves a draft from under the primary button when publishing %s, date or no date', async (_label, modeLabel) => {
     const wrapper = mountCard();
-    await mode(wrapper, en.editor.publish.modeDraft).trigger('click');
+    await mode(wrapper, modeLabel).trigger('click');
 
-    expect(wrapper.find('#publish-date').exists()).toBe(true);
-    expect(primary(wrapper).text()).toBe(en.editor.actions.saveDraft);
-    expect(primary(wrapper).attributes('disabled')).toBeUndefined();
+    const draft = wrapper.get('[data-test="save-draft"]');
+    expect(draft.text()).toBe(en.editor.actions.saveAsDraft);
+    expect(draft.attributes('disabled')).toBeUndefined();
+    // The card keeps one primary button (color.md §3.1).
+    expect(draft.classes()).not.toContain('bg-primary');
 
-    await primary(wrapper).trigger('click');
+    await draft.trigger('click');
     expect(wrapper.emitted('save-draft')).toHaveLength(1);
-});
-
-it('opens an existing draft on the draft choice, so saving it does not schedule it by surprise', () => {
-    const wrapper = mountCard({ initialMode: 'draft', modelValue: '2026-08-20T09:00:00.000Z' });
-
-    expect(mode(wrapper, en.editor.publish.modeDraft).attributes('aria-pressed')).toBe('true');
+    expect(wrapper.emitted('save-schedule')).toBeUndefined();
+    expect(wrapper.emitted('save-now')).toBeUndefined();
 });
 
 it('finds a free slot for the only selected channel without asking which one', async () => {

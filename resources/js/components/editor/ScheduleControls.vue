@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, ref, watch } from 'vue';
+import { computed, ref } from 'vue';
 import { useI18n } from 'vue-i18n';
 import Button from '../ui/Button.vue';
 import RepeatControl from './RepeatControl.vue';
@@ -8,13 +8,15 @@ import { utcIsoToZonedInput, zonedInputToUtcIso } from '../../utils/zonedDateTim
 import type { Integration } from '../../stores/integrations';
 import type { RepeatRule } from './types';
 
-type PublishMode = 'now' | 'schedule' | 'draft';
+type PublishMode = 'now' | 'schedule';
 
 /**
- * The composer's "Publication" card (variant A): how to save — now, at a
- * time, or as a draft — chosen once, then ONE primary button that says
- * exactly what it is about to do, the moment included ("Schedule for
- * Aug 20, 12:00"). It replaced a footer of three side-by-side buttons
+ * The composer's "Publication" card (variant A): publish now or at a
+ * time — chosen once — then ONE primary button that says exactly what it
+ * is about to do, the moment included ("Schedule for Aug 20, 12:00").
+ * "Save as draft" sits under it as a quiet button in either mode: a draft
+ * is not a third way to publish, and as a third tab it hid the publish
+ * button behind a choice that did not publish anything. It replaced a footer of three side-by-side buttons
  * whose blue one sat disabled with no word as to why.
  *
  * The emits are unchanged — `save-draft` / `save-schedule` / `save-now`
@@ -34,8 +36,6 @@ const props = defineProps<{
     notice?: string | null;
     /** Block 4: the post's recurrence rule. Repeating IS part of scheduling, which is why it lives in this component rather than beside it. */
     repeat: RepeatRule;
-    /** Which choice the card opens on: an existing draft opens on "draft", so saving it again never schedules it by surprise. */
-    initialMode?: PublishMode;
 }>();
 
 const emit = defineEmits<{
@@ -48,17 +48,10 @@ const emit = defineEmits<{
 
 const { t, locale } = useI18n();
 
-const MODES: PublishMode[] = ['now', 'schedule', 'draft'];
-const MODE_LABEL: Record<PublishMode, string> = { now: 'editor.publish.modeNow', schedule: 'editor.publish.modeSchedule', draft: 'editor.publish.modeDraft' };
+const MODES: PublishMode[] = ['now', 'schedule'];
+const MODE_LABEL: Record<PublishMode, string> = { now: 'editor.publish.modeNow', schedule: 'editor.publish.modeSchedule' };
 
-const mode = ref<PublishMode>(props.initialMode ?? 'schedule');
-
-watch(
-    () => props.initialMode,
-    (next) => {
-        mode.value = next ?? 'schedule';
-    },
-);
+const mode = ref<PublishMode>('schedule');
 
 /**
  * With one channel there is nothing to choose: the slot is that channel's.
@@ -88,10 +81,6 @@ const primaryLabel = computed(() => {
         return t('editor.actions.publishNow');
     }
 
-    if (mode.value === 'draft') {
-        return t('editor.actions.saveDraft');
-    }
-
     return whenLabel.value ? t('editor.publish.scheduleFor', { when: whenLabel.value }) : t('editor.actions.schedule');
 });
 
@@ -100,8 +89,6 @@ const primaryDisabled = computed(() => props.disabled || (mode.value === 'schedu
 function submit(): void {
     if (mode.value === 'now') {
         emit('save-now');
-    } else if (mode.value === 'draft') {
-        emit('save-draft');
     } else {
         emit('save-schedule');
     }
@@ -182,7 +169,7 @@ async function findSlot(): Promise<void> {
 
         <!-- The chosen mode is state, not action: surface + weight +
              aria-pressed, never --primary (color.md §3.1). -->
-        <div data-test="publish-mode" role="group" :aria-label="t('editor.publish.modeLabel')" class="grid grid-cols-3 overflow-hidden rounded-xl border border-border-strong">
+        <div data-test="publish-mode" role="group" :aria-label="t('editor.publish.modeLabel')" class="grid grid-cols-2 overflow-hidden rounded-xl border border-border-strong">
             <button
                 v-for="option in MODES"
                 :key="option"
@@ -196,7 +183,7 @@ async function findSlot(): Promise<void> {
             </button>
         </div>
 
-        <template v-if="mode !== 'now'">
+        <template v-if="mode === 'schedule'">
             <div class="flex flex-col gap-1">
                 <label for="publish-date" class="text-xs font-medium text-muted">{{ t('editor.schedule.publishDate') }}</label>
                 <input
@@ -258,6 +245,16 @@ async function findSlot(): Promise<void> {
             {{ primaryLabel }}
         </Button>
         <p v-if="mode === 'schedule' && !modelValue && !disabled" class="-mt-2 text-center text-xs text-muted">{{ t('editor.publish.needsDate') }}</p>
+        <!-- Quiet on purpose: the card keeps one primary button (color.md §3.1).
+             A draft keeps whatever date is set, so it still lands on that day
+             in the calendar, and needs none to be saved. -->
+        <Button data-test="save-draft" variant="ghost" type="button" class="-mt-1 w-full" :loading="saving" :disabled="disabled" @click="emit('save-draft')">
+            <svg class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="M5 3h11l3 3v15H5z" />
+                <path d="M8 3v5h8V3M8 21v-7h8v7" />
+            </svg>
+            {{ t('editor.actions.saveAsDraft') }}
+        </Button>
         <p data-test="publish-summary" class="-mt-2 text-center text-xs text-muted">{{ t('editor.publish.channelCount', { count: integrations.length }) }}</p>
     </section>
 </template>

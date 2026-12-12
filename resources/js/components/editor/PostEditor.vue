@@ -93,7 +93,6 @@ const {
     repeat,
     shareToken,
     loadedFromServer,
-    loadedAsDraft,
     pendingSaveType,
     locked,
     isEditing,
@@ -606,7 +605,6 @@ const previewSegmentsForActive = computed(() =>
                         :timezone="timezone"
                         :notice="scheduleNotice"
                         :repeat="repeat"
-                        :initial-mode="loadedAsDraft ? 'draft' : 'schedule'"
                         @update:repeat="repeat = $event"
                         @save-draft="requestSave('draft')"
                         @save-schedule="requestSave('schedule')"

@@ -544,9 +544,9 @@
       "freeSlots": "Free slots"
     },
     "actions": {
-      "saveDraft": "Save draft",
       "schedule": "Schedule",
-      "publishNow": "Publish now"
+      "publishNow": "Publish now",
+      "saveAsDraft": "Save as draft"
     },
     "thread": {
       "rootLabel": "Post text",
@@ -648,7 +648,6 @@
       "modeLabel": "When to publish",
       "modeNow": "Now",
       "modeSchedule": "At a time",
-      "modeDraft": "Draft",
       "scheduleFor": "Schedule for {when}",
       "needsDate": "Pick a date and time, or find a free slot.",
       "slotHint": "Next free slot in this channel's schedule.",
