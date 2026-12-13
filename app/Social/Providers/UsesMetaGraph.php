@@ -76,17 +76,28 @@ trait UsesMetaGraph
      */
     private function call(Closure $call, string $context): array
     {
-        return (new ProviderCall($this->name(), new MetaGraphErrors($this->name())))->json($call, $context);
+        return (new ProviderCall($this->name(), new MetaGraphErrors($this->name(), $this->extraAuthErrorCodes())))->json($call, $context);
+    }
+
+    /**
+     * Top-level Graph error codes that, for this network only, also mean the
+     * credential no longer works (see MetaGraphErrors).
+     *
+     * @return list<int>
+     */
+    protected function extraAuthErrorCodes(): array
+    {
+        return [];
     }
 
     /**
      * Implements ReportsConfiguration for every provider composing this
-     * trait: usable only when the operator has put both halves of the app
-     * credentials in `.env`.
+     * trait: usable only when the operator has put every key from
+     * `requiredConfigKeys()` in `.env`.
      */
     public function isConfigured(): bool
     {
-        foreach (['client_id', 'client_secret'] as $key) {
+        foreach ($this->requiredConfigKeys() as $key) {
             $value = config("{$this->configPrefix()}.{$key}");
 
             if (! is_string($value) || $value === '') {
@@ -95,6 +106,17 @@ trait UsesMetaGraph
         }
 
         return true;
+    }
+
+    /**
+     * The app credentials every Meta provider needs; one that also needs
+     * something else (Instagram's login configuration id) extends the list.
+     *
+     * @return list<string>
+     */
+    protected function requiredConfigKeys(): array
+    {
+        return ['client_id', 'client_secret'];
     }
 
     private function requireConfig(string $key): string

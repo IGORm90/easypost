@@ -80,21 +80,38 @@ return [
     ],
 
     /*
-     * Graph API version shared by Facebook Page and Instagram (Threads is
-     * versioned independently). Meta removes old versions on a schedule,
-     * so this is env-driven.
+     * Settings shared by the Meta providers. One block on purpose: PHP keeps
+     * only the last of two identical keys in an array literal, so a second
+     * 'meta' entry would silently drop the first (ServicesConfigTest).
+     *
+     * `graph_version` is the Graph API version shared by Facebook Page and
+     * Instagram (Threads is versioned independently). Meta removes old
+     * versions on a schedule, so it is env-driven.
+     *
+     * The container_poll_* pair tunes InstagramProvider/ThreadsProvider's
+     * container-poll loop
+     * (App\Social\Providers\PublishesViaMetaContainers::awaitContainer()),
+     * not per-network credentials. Left at Laravel config defaults here
+     * rather than env vars — the production values are chosen to fit
+     * comfortably inside the 90s Horizon publish timeout (see
+     * BoundsHttpTimeouts) even for a slow-transcoding video, and only a
+     * test needs to shrink them (to avoid a real 27s sleep asserting the
+     * "never finishes" case).
      */
     'meta' => [
         'graph_version' => env('META_GRAPH_VERSION', 'v26.0'),
+        'container_poll_max_attempts' => 10,
+        'container_poll_delay_seconds' => 3,
     ],
 
     /*
      * Facebook Page, Instagram and Threads are configured separately: a
      * deployment may hold review approval for one and not the others, and
      * sharing one env pair would make that indistinguishable from a
-     * misconfiguration. `instagram` takes the INSTAGRAM app id and secret
-     * of the Meta app's "API setup with Instagram login" screen, which are
-     * NOT the Meta app's own id and secret.
+     * misconfiguration. `instagram` takes the Meta app's own id and secret
+     * (Unified Login, docs/adr/0003): the same values as `facebook_page`
+     * when both networks live in one app, but its own keys so each can move
+     * to a different app independently.
      */
     'facebook_page' => [
         'client_id' => env('FACEBOOK_PAGE_CLIENT_ID'),
@@ -107,6 +124,10 @@ return [
     'instagram' => [
         'client_id' => env('INSTAGRAM_CLIENT_ID'),
         'client_secret' => env('INSTAGRAM_CLIENT_SECRET'),
+        // Facebook Login for Business configuration id of the Instagram
+        // configuration (permissions and token expiry live there). Required:
+        // the Unified Login dialog has no scope list to fall back on.
+        'login_config_id' => env('INSTAGRAM_LOGIN_CONFIG_ID'),
     ],
 
     'meta_threads' => [
@@ -117,21 +138,6 @@ return [
         // with the new hosts is rolled back through env, without a release.
         'authorize_host' => env('META_THREADS_AUTHORIZE_HOST', 'threads.com'),
         'graph_host' => env('META_THREADS_GRAPH_HOST', 'graph.threads.com'),
-    ],
-
-    /*
-     * Tuning for InstagramProvider/ThreadsProvider's container-poll loop
-     * (App\Social\Providers\PublishesViaMetaContainers::awaitContainer()),
-     * not per-network credentials. Left at Laravel config defaults here
-     * rather than env vars — the production values are chosen to fit
-     * comfortably inside the 90s Horizon publish timeout (see
-     * BoundsHttpTimeouts) even for a slow-transcoding video, and only a
-     * test needs to shrink them (to avoid a real 27s sleep asserting the
-     * "never finishes" case).
-     */
-    'meta' => [
-        'container_poll_max_attempts' => 10,
-        'container_poll_delay_seconds' => 3,
     ],
 
     'github' => [

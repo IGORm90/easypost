@@ -42,6 +42,27 @@ it('maps a bare 190/102 code, with no subcode, to an auth error', function (int 
         ->and($error->getMessage())->not->toContain('Meta wording');
 })->with([190, 102]);
 
+it('treats code 10 as an ordinary rejection unless the provider asks for it to mean reconnect', function () {
+    // Code 10 is Graph's generic "permission denied". For most networks a
+    // missing permission is not fixed by reconnecting, so it must not flag
+    // the channel on its own.
+    $response = graphResponse(400, ['error' => ['message' => 'Meta wording', 'code' => 10]]);
+
+    expect((new MetaGraphErrors('Example'))->errorFor($response, 'publishing', false))
+        ->toBeInstanceOf(ProviderPermanentException::class);
+});
+
+it('maps code 10 to an auth error when the provider lists it as one', function () {
+    // Instagram answers with it when the account is no longer Business or
+    // Creator ("...instagram account type is not business or creator").
+    $response = graphResponse(400, ['error' => ['message' => 'Meta wording', 'code' => 10]]);
+
+    $error = (new MetaGraphErrors('Example', extraAuthCodes: [10]))->errorFor($response, 'publishing', false);
+
+    expect($error)->toBeInstanceOf(ProviderAuthException::class)
+        ->and($error->getMessage())->not->toContain('Meta wording');
+});
+
 it('maps the credential-is-dead subcodes to an auth error', function (int $subcode) {
     $response = graphResponse(400, ['error' => ['message' => 'Meta wording', 'code' => 190, 'error_subcode' => $subcode]]);
 

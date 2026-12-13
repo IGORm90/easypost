@@ -37,7 +37,8 @@ final class MetaGraphErrors implements ProviderErrorAdapter
     /**
      * @var array<int, int> Top-level error codes that mean the credential
      *                      itself is no longer valid: OAuthException 190 (invalid or
-     *                      expired access token) and 102 (API session).
+     *                      expired access token) and 102 (API session). A provider can
+     *                      add codes that mean the same thing for its network only.
      */
     private const array AUTH_ERROR_CODES = [190, 102];
 
@@ -47,7 +48,10 @@ final class MetaGraphErrors implements ProviderErrorAdapter
      */
     private const array RATE_LIMIT_CODES = [4, 17, 32, 613];
 
-    public function __construct(private readonly string $network) {}
+    /**
+     * @param  list<int>  $extraAuthCodes  Top-level codes this network also answers with when the credential no longer works (Instagram's code 10, "account type is not business or creator"). Code 10 is Graph's generic permission denial, so it is opt-in: for another network a missing permission is not cured by reconnecting.
+     */
+    public function __construct(private readonly string $network, private readonly array $extraAuthCodes = []) {}
 
     public function failed(Response $response): bool
     {
@@ -72,7 +76,7 @@ final class MetaGraphErrors implements ProviderErrorAdapter
         // all — the usual shape of a page token whose grant was removed.
         // Mapping only subcodes left such a channel looking like a bad
         // request instead of one that needs reconnecting.
-        if (is_int($code) && in_array($code, self::AUTH_ERROR_CODES, true)) {
+        if (is_int($code) && (in_array($code, self::AUTH_ERROR_CODES, true) || in_array($code, $this->extraAuthCodes, true))) {
             return new ProviderAuthException("The {$this->network} API rejected the credential while {$context} (code {$code}).");
         }
 

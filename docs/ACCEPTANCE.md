@@ -124,9 +124,10 @@ attempt them here.** Both publish by handing the Graph API a URL
 (`MediaDto::$publicUrl`) it fetches for itself; neither ever receives an
 uploaded file. The local default (`AWS_URL=http://localhost:9000/media`,
 MinIO) is not reachable from Meta's servers, so a container never leaves
-`IN_PROGRESS`/never gets created at all. These two channels are unit-tested
-only (`tests/Unit/Social/InstagramProviderTest.php`,
-`tests/Unit/Social/ThreadsProviderTest.php`, both `Http::fake()`-only) and
+`IN_PROGRESS`/never gets created at all. These two channels are covered by
+`Http::fake()` tests only (`tests/Unit/Social/InstagramProviderTest.php`,
+`tests/Unit/Social/ThreadsProviderTest.php`, and for Instagram's account
+selection `tests/Feature/Integrations/InstagramChannelSelectionTest.php`) and
 are acceptable **only on a deployment whose `AWS_URL` is publicly
 routable** — the same caveat this document already carries for MinIO in
 general, sharpened here because for these two networks it is not a gap in
@@ -526,7 +527,7 @@ pass should exercise them by hand.
   and for two of them that is not a gap — it is the ceiling.**
   `FacebookPageProvider`, `InstagramProvider` and `ThreadsProvider` are
   each covered end to end in their own `tests/Unit/Social/*ProviderTest.php`
-  (OAuth exchange, the long-lived-token dance, error mapping, the
+  (OAuth exchange and token handling, channel selection where it applies, error mapping, the
   container-poll-publish sequence, Threads' reply chain and partial
   failure), but no automated gate has ever sent a byte to a real Meta
   endpoint. Facebook Page is a real upload
@@ -540,16 +541,24 @@ pass should exercise them by hand.
   be accepted here regardless of how thorough the walkthrough is; a real
   acceptance pass for them needs a deployment with a publicly routable
   `AWS_URL`, full stop.
-- **Facebook's channel selection and Instagram Login have never met a real
-  Meta app.** `ChannelSelectionTest` drives the callback/select endpoints with
-  a fake provider and `FacebookPageProviderTest`/`InstagramProviderTest` use
-  `Http::fake()`, so these are unproven until a live run: that Facebook accepts
-  the PKCE `code_challenge` the dialog sends (remove it if it does not), that a
-  page token derived from the long-lived user token really reports
-  `Expires: Never`, that the Instagram code exchange answers in the shape
-  `InstagramProvider::authenticate()` reads (flat or wrapped in `data`), that
-  `refresh_access_token` accepts a token at least 24 hours old, and that a
-  single video appears as a reel.
+- **Facebook's channel selection and Instagram's Unified Login have never met
+  a real Meta app.** `ChannelSelectionTest` drives the callback/select
+  endpoints with a fake provider, `InstagramChannelSelectionTest` with the real
+  Instagram provider, and `FacebookPageProviderTest`/`InstagramProviderTest`
+  use `Http::fake()`, so these are unproven until a live run: that Facebook
+  accepts the PKCE `code_challenge` the dialog sends (remove it if it does
+  not), that a page token derived from the long-lived user token really
+  reports `Expires: Never`, that the Instagram Configuration offers a
+  never-expiring token and the code exchange answers with an `access_token`,
+  that `/me/assigned_instagram_accounts` lists the account (and whether it
+  accepts `profile_picture_url`, otherwise channels have no avatar), which
+  Graph error a revoked Instagram token produces (190 and 102 are assumed, and
+  10 for an account that is no longer Business or Creator), that the Unified
+  Login dialog accepts the code exchange without PKCE, that the
+  published post answers a `permalink` lookup, and that a single video
+  appears as a reel. Also unchecked: what a professional Instagram account
+  that has no business portfolio sees when it signs in. Record the result
+  here once someone has run it.
 - **Structured logging is proven at the record level, never through real
   stdout, real JSON framing via the Docker log driver, or the nginx
   access log format.** `LogChannelsTest`, `JobInstrumentationTest`,

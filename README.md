@@ -252,14 +252,21 @@ your own test accounts does not wait for it; acceptance does.
   of a scope list. A channel is one page: after signing in you tick the
   pages to connect (only pages you can publish to are offered), and each
   stores its own page token, which does not expire.
-- **Instagram** — Instagram Login: in the Meta app add the Instagram use
-  case, choose **API setup with Instagram login**, and request
-  `instagram_business_basic` and `instagram_business_content_publish`. Set
-  `INSTAGRAM_CLIENT_ID`/`INSTAGRAM_CLIENT_SECRET` to the **Instagram** app id
-  and secret shown on that screen — they are not the Meta app's own id and
-  secret. The account must be a professional (Business or Creator) one; no
-  Facebook Page is needed. Images must be JPEG; a single video is published
-  as a reel. `INSTAGRAM_STANDALONE_*` no longer exists.
+- **Instagram** — Unified Login (docs/adr/0003). The Meta app must be owned
+  by a business portfolio. Under Use cases → Manage messaging & content on
+  Instagram → API setup with Unified login, create a configuration with
+  `instagram_basic` and `instagram_content_publish`, token expiry set to never
+  expire, and the redirect URI `INTEGRATIONS_REDIRECT_URL`; set its id as
+  `INSTAGRAM_LOGIN_CONFIG_ID`. `INSTAGRAM_CLIENT_ID`/`INSTAGRAM_CLIENT_SECRET`
+  are the **Meta app's own** id and secret (the same values as the Facebook
+  Page ones when both live in one app). After signing in you tick the
+  Instagram accounts to connect; each channel holds a system-user token that
+  belongs to the client's business portfolio and is not renewed, so a client
+  who removes the app from the portfolio needs to reconnect. The accounts
+  must be professional (Business or Creator) ones; no Facebook Page is
+  needed. Images must be JPEG; a single video is published as a reel.
+  Developers and testers can connect in development mode; anyone else needs
+  Advanced Access to both permissions through App Review.
 - **Threads** — the Threads API product on a Meta app, scopes
   `threads_basic` and `threads_content_publish`; set
   `META_THREADS_CLIENT_ID`/`META_THREADS_CLIENT_SECRET`.
