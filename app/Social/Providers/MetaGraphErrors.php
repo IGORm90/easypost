@@ -7,6 +7,7 @@ use App\Social\Exceptions\ProviderAuthException;
 use App\Social\Exceptions\ProviderException;
 use App\Social\Exceptions\ProviderRateLimitException;
 use Illuminate\Http\Client\Response;
+use Illuminate\Support\Facades\Log;
 
 /**
  * How the three Meta-backed providers (Facebook Page, Instagram, Threads)
@@ -19,7 +20,7 @@ use Illuminate\Http\Client\Response;
  * Deliberately never includes Meta's own `message` in the returned
  * exception's text — see BoundsHttpTimeouts' docblock: that text reaches
  * `posts.error` and the API response verbatim, and Meta's message text is
- * not this app's to repeat to a customer.
+ * not this app's to repeat to a customer. It is logged instead.
  */
 final class MetaGraphErrors implements ProviderErrorAdapter
 {
@@ -66,6 +67,20 @@ final class MetaGraphErrors implements ProviderErrorAdapter
         $code = is_array($error) ? ($error['code'] ?? null) : null;
         $subcode = is_array($error) ? ($error['error_subcode'] ?? null) : null;
         $retryAfter = (int) $response->header('Retry-After');
+
+        // Meta's own wording stays out of the exception (class docblock),
+        // which leaves a refused call with no readable reason anywhere. The
+        // log is not customer-facing, so the envelope goes there instead.
+        Log::warning('Meta Graph call failed.', [
+            'network' => $this->network,
+            'context' => $context,
+            'status' => $response->status(),
+            'code' => $code,
+            'subcode' => $subcode,
+            'type' => is_array($error) ? ($error['type'] ?? null) : null,
+            'meta_message' => is_array($error) ? ($error['message'] ?? null) : null,
+            'fbtrace_id' => is_array($error) ? ($error['fbtrace_id'] ?? null) : null,
+        ]);
 
         if (is_int($subcode) && in_array($subcode, self::AUTH_ERROR_SUBCODES, true)) {
             return new ProviderAuthException("The {$this->network} API rejected the credential while {$context} (subcode {$subcode}).");

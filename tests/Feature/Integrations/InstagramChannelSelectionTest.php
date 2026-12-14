@@ -102,6 +102,8 @@ it('logs why the provider refused the sign-in, while the client only gets the ge
         ),
     ]);
     // Log::shouldReceive(), not spy(): the spy's assertions are invisible to Larastan.
+    // The Graph adapter logs Meta's envelope first (see MetaGraphErrorsTest).
+    Log::shouldReceive('warning')->once()->with('Meta Graph call failed.', Mockery::type('array'));
     Log::shouldReceive('warning')->once()->withArgs(function (string $message, array $context): bool {
         return $context['provider'] === 'instagram'
             && is_string($context['exception'] ?? null)

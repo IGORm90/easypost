@@ -7,6 +7,7 @@ use App\Social\Exceptions\ProviderTransientException;
 use App\Social\Providers\MetaGraphErrors;
 use Illuminate\Http\Client\Response;
 use Illuminate\Support\Facades\Http;
+use Illuminate\Support\Facades\Log;
 
 /*
  * How Facebook Page, Instagram and Threads read Graph's error envelope,
@@ -109,4 +110,26 @@ it('reads a body that is not JSON as an unknown error and still maps by status',
     $error = (new MetaGraphErrors('Example'))->errorFor(graphResponse(502, 'gateway html'), 'fetching', false);
 
     expect($error)->toBeInstanceOf(ProviderTransientException::class);
+});
+
+it('logs what Meta said, while the exception text stays free of it', function () {
+    // The exception text reaches customers; the log does not, and is the
+    // only place the real reason (bad client secret, redirect_uri mismatch,
+    // reused code) can be read.
+    Log::shouldReceive('warning')->once()->withArgs(function (string $message, array $context): bool {
+        return $context['network'] === 'Example'
+            && $context['context'] === 'exchanging the authorization code'
+            && $context['status'] === 400
+            && $context['code'] === 1
+            && $context['type'] === 'OAuthException'
+            && $context['meta_message'] === 'Error validating client secret.'
+            && $context['fbtrace_id'] === 'trace-1';
+    });
+    $response = graphResponse(400, ['error' => [
+        'message' => 'Error validating client secret.', 'type' => 'OAuthException', 'code' => 1, 'fbtrace_id' => 'trace-1',
+    ]]);
+
+    $error = (new MetaGraphErrors('Example'))->errorFor($response, 'exchanging the authorization code', false);
+
+    expect($error->getMessage())->not->toContain('client secret');
 });
