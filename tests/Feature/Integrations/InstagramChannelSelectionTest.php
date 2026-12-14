@@ -3,7 +3,9 @@
 use App\Models\Integration;
 use App\Models\Organization;
 use App\Services\Integrations\OAuthStateService;
+use Illuminate\Http\Client\Factory as HttpFactory;
 use Illuminate\Support\Facades\Http;
+use Illuminate\Support\Facades\Log;
 
 /*
  * The real Instagram provider through the real callback and `select`
@@ -86,4 +88,32 @@ it('refuses an account that was not offered and creates no channel', function ()
     ])->assertUnprocessable();
 
     expect(Integration::query()->withoutGlobalScope('organization')->where('organization_id', $org->id)->count())->toBe(0);
+});
+
+it('logs why the provider refused the sign-in, while the client only gets the generic message', function () {
+    // beforeEach already faked this URL with a success, and the first
+    // matching fake wins — start from a fresh factory.
+    Http::swap(new HttpFactory);
+    Http::preventStrayRequests();
+    Http::fake([
+        'graph.facebook.com/v26.0/oauth/access_token*' => Http::response(
+            ['error' => ['message' => 'Error validating client secret.', 'code' => 1, 'type' => 'OAuthException']],
+            400,
+        ),
+    ]);
+    // Log::shouldReceive(), not spy(): the spy's assertions are invisible to Larastan.
+    Log::shouldReceive('warning')->once()->withArgs(function (string $message, array $context): bool {
+        return $context['provider'] === 'instagram'
+            && is_string($context['exception'] ?? null)
+            && is_string($context['reason'] ?? null)
+            && $context['reason'] !== ''
+            && ! str_contains(json_encode($context), 'secret-code');
+    });
+    $org = Organization::factory()->create(['plan' => 'pro']);
+    $user = actingAsMember($org, 'ADMIN');
+    $state = app(OAuthStateService::class)->generate($org, $user);
+
+    $this->postJson('/api/integrations/instagram/callback', ['state' => $state, 'code' => 'secret-code'])
+        ->assertUnprocessable()
+        ->assertExactJson(['message' => 'This channel could not be connected. Check the details and try again.']);
 });

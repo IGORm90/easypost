@@ -38,6 +38,7 @@ use Illuminate\Http\Request;
 use Illuminate\Http\Response;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Gate;
+use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Str;
 use Symfony\Component\HttpKernel\Exception\NotFoundHttpException;
 
@@ -253,7 +254,19 @@ class IntegrationController extends Controller
 
         try {
             $auth = $providerInstance->authenticate($params, $this->redirectUri());
-        } catch (ProviderAuthException|ProviderPermanentException) {
+        } catch (ProviderAuthException|ProviderPermanentException $e) {
+            // The client gets a fixed string (below), so without this the
+            // provider's actual refusal — "invalid client secret", a
+            // redirect_uri mismatch, a reused code — was visible nowhere.
+            // The message is built for logs and carries the provider's
+            // error text, never the code or the credentials.
+            Log::warning('Provider refused the connect attempt.', [
+                'provider' => $providerInstance->identifier(),
+                'exception' => $e::class,
+                'reason' => $e->getMessage(),
+                'organization_id' => $organization->id,
+            ]);
+
             // Both mean "this attempt cannot succeed as submitted" — a
             // rejected credential (bad Telegram bot token/chat id, a
             // revoked Bluesky app password, a rejected OAuth code
