@@ -79,7 +79,7 @@ it('builds an authorize url on threads.com with threads scopes', function () {
     parse_str((string) parse_url($url->url, PHP_URL_QUERY), $query);
 
     expect($url->url)->toStartWith('https://threads.com/oauth/authorize?')
-        ->and($query['scope'])->toContain('threads_basic')->toContain('threads_content_publish')
+        ->and($query['scope'])->toContain('threads_basic')->toContain('threads_content_publish')->toContain('threads_delete')
         ->and($url->extra['code_verifier'])->toBeString()
         ->and($url->extra['code_verifier'])->not->toBeEmpty();
 });
@@ -118,6 +118,31 @@ it('strips the "#_" fragment Threads appends to the redirect code before exchang
 it('rejects authenticate() with no code before any network call', function () {
     threadsProvider()->authenticate([], 'https://app.test/callback');
 })->throws(ProviderAuthException::class);
+
+// --- deletePost() ------------------------------------------------------------
+
+it('deletes a published thread with a DELETE to the versioned media id', function () {
+    Http::fake(['graph.threads.com/v1.0/9001*' => Http::response(['success' => true, 'deleted_id' => '9001'])]);
+
+    threadsProvider()->deletePost(threadsIntegration(), '9001');
+
+    // Meta reads the token from the query string; Laravel would put a
+    // delete() payload in the body, where Graph ignores it.
+    Http::assertSent(function ($request) {
+        parse_str((string) parse_url($request->url(), PHP_URL_QUERY), $query);
+
+        return $request->method() === 'DELETE'
+            && str_starts_with($request->url(), 'https://graph.threads.com/v1.0/9001')
+            && ($query['access_token'] ?? null) === 'threads-long-lived-token'
+            && $request->body() === '';
+    });
+});
+
+it('surfaces the Graph error when Threads refuses the delete', function () {
+    Http::fake(['graph.threads.com/*' => Http::response(['error' => ['message' => 'Unsupported delete request', 'code' => 100]], 400)]);
+
+    threadsProvider()->deletePost(threadsIntegration(), '9001');
+})->throws(ProviderPermanentException::class);
 
 // --- refresh() ---------------------------------------------------------------
 

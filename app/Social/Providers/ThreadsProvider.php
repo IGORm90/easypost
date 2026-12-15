@@ -5,6 +5,7 @@ namespace App\Social\Providers;
 use App\Models\Integration;
 use App\Social\Contracts\ReportsConfiguration;
 use App\Social\Contracts\SocialProviderInterface;
+use App\Social\Contracts\SupportsDeletion;
 use App\Social\Contracts\SupportsRefresh;
 use App\Social\Dto\AuthResultDto;
 use App\Social\Dto\AuthUrlDto;
@@ -49,11 +50,11 @@ use Illuminate\Http\Client\Response;
  * text (`media_type: TEXT`), which is why the trait's requirePublicUrl()
  * is only reached when a segment actually carries an attachment.
  */
-class ThreadsProvider implements ReportsConfiguration, SocialProviderInterface, SupportsRefresh
+class ThreadsProvider implements ReportsConfiguration, SocialProviderInterface, SupportsDeletion, SupportsRefresh
 {
     use BoundsHttpTimeouts, PublishesViaMetaContainers, UsesMetaGraph, UsesOAuth2Pkce;
 
-    private const string SCOPES = 'threads_basic,threads_content_publish';
+    private const string SCOPES = 'threads_basic,threads_content_publish,threads_delete';
 
     public function identifier(): string
     {
@@ -234,6 +235,23 @@ class ThreadsProvider implements ReportsConfiguration, SocialProviderInterface, 
         }
 
         return $results;
+    }
+
+    /**
+     * `DELETE /{threads-media-id}`, which Meta's app review counts as the
+     * `threads_delete` test call. Needs the `threads_delete` scope on the
+     * token; a channel connected before that scope was requested must be
+     * reconnected, and Threads answers with an error envelope that call()
+     * turns into the usual provider exception. The token goes in the query
+     * string: Laravel's delete($url, $data) would put it in the body, which
+     * Graph ignores for DELETE.
+     */
+    public function deletePost(Integration $integration, string $releaseId): void
+    {
+        $this->call(
+            fn (): Response => $this->http()->withQueryParameters(['access_token' => (string) $integration->token])->delete($this->graphUrl($releaseId)),
+            'deleting the post',
+        );
     }
 
     /**
