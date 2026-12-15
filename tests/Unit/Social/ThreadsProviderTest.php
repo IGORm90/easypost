@@ -79,7 +79,7 @@ it('builds an authorize url on threads.com with threads scopes', function () {
     parse_str((string) parse_url($url->url, PHP_URL_QUERY), $query);
 
     expect($url->url)->toStartWith('https://threads.com/oauth/authorize?')
-        ->and($query['scope'])->toContain('threads_basic')->toContain('threads_content_publish')->toContain('threads_delete')
+        ->and($query['scope'])->toContain('threads_basic')->toContain('threads_content_publish')->toContain('threads_delete')->toContain('threads_manage_replies')
         ->and($url->extra['code_verifier'])->toBeString()
         ->and($url->extra['code_verifier'])->not->toBeEmpty();
 });

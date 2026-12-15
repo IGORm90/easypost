@@ -54,7 +54,7 @@ class ThreadsProvider implements ReportsConfiguration, SocialProviderInterface, 
 {
     use BoundsHttpTimeouts, PublishesViaMetaContainers, UsesMetaGraph, UsesOAuth2Pkce;
 
-    private const string SCOPES = 'threads_basic,threads_content_publish,threads_delete';
+    private const string SCOPES = 'threads_basic,threads_content_publish,threads_delete,threads_manage_replies';
 
     public function identifier(): string
     {
