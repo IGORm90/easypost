@@ -10,7 +10,7 @@ function row(overrides: Partial<PostListRow> = {}): PostListRow {
         publish_date: '2026-08-20T09:00:00.000000Z',
         share_token: null,
         preview: 'Launch announcement',
-        channels: [{ id: 'int-1', provider_identifier: 'telegram', name: 'Team channel', picture: null }],
+        channels: [{ id: 'int-1', provider_identifier: 'telegram', name: 'Team channel', picture: null, release_url: null }],
         tags: [],
         comments_count: 0,
         repeats: false,
@@ -80,8 +80,8 @@ it('shows the channel names and the comment count', () => {
         row({
             comments_count: 3,
             channels: [
-                { id: 'int-1', provider_identifier: 'telegram', name: 'Team channel', picture: null },
-                { id: 'int-2', provider_identifier: 'bluesky', name: 'Public feed', picture: null },
+                { id: 'int-1', provider_identifier: 'telegram', name: 'Team channel', picture: null, release_url: null },
+                { id: 'int-2', provider_identifier: 'bluesky', name: 'Public feed', picture: null, release_url: null },
             ],
         }),
     ]);
@@ -150,4 +150,33 @@ it('offers no reset when the empty state is the plain explanation', () => {
     });
 
     expect(w.find('[data-test="reset-filters"]').exists()).toBe(false);
+});
+
+/*
+ * A published row links straight to the post on its network, one link per
+ * channel that gave an address. It never invents one: a channel without
+ * a link (a private chat, a network that has none) simply has no icon.
+ */
+describe('the link to the post on its network', () => {
+    const channel = (id: string, name: string, releaseUrl: string | null) => ({ id, provider_identifier: 'telegram', name, picture: null, release_url: releaseUrl });
+
+    it('shows one link per channel that has an address, opening in a new tab', () => {
+        const w = mountList([
+            row({ state: 'PUBLISHED', channels: [channel('a', 'News', 'https://t.me/news/42'), channel('b', 'Private', null)] }),
+        ]);
+
+        const links = w.findAll('a[data-test="release-link"]');
+        expect(links).toHaveLength(1);
+        expect(links[0].attributes('href')).toBe('https://t.me/news/42');
+        expect(links[0].attributes('target')).toBe('_blank');
+        expect(links[0].attributes('rel')).toContain('noopener');
+        // Icon-only, so the name is real text for a screen reader.
+        expect(links[0].text()).toContain('News');
+    });
+
+    it('shows none on a row that has not published', () => {
+        const w = mountList([row({ state: 'QUEUE', channels: [channel('a', 'News', 'https://t.me/news/42')] })]);
+
+        expect(w.find('a[data-test="release-link"]').exists()).toBe(false);
+    });
 });

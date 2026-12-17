@@ -1,6 +1,8 @@
 import { flushPromises, mount } from '@vue/test-utils';
 import { createPinia, setActivePinia } from 'pinia';
 import { createMemoryHistory, createRouter } from 'vue-router';
+import { usePostsStore } from '../../../stores/posts';
+import type { PostListRow } from '../../../stores/posts';
 import CalendarIndex from '../Index.vue';
 import TagFilter from '../../../components/calendar/TagFilter.vue';
 import TagManager from '../../../components/tags/TagManager.vue';
@@ -76,6 +78,7 @@ function makeRouter() {
             { path: '/', name: 'home', component: { template: '<div />' } },
             { path: '/posts/new', name: 'post-create', component: { template: '<div />' } },
             { path: '/posts/:id/edit', name: 'post-edit', component: { template: '<div />' } },
+            { path: '/posts/:id/result', name: 'post-result', component: { template: '<div />' } },
         ],
     });
 }
@@ -360,6 +363,36 @@ it('opens the post editor page for the post a card was clicked on', async () => 
 
     expect(router.currentRoute.value.name).toBe('post-edit');
     expect(router.currentRoute.value.params.id).toBe('group-7');
+});
+
+function listRow(id: string, state: string): PostListRow {
+    return { id, state, publish_date: '2026-12-17T10:00:00.000000Z', share_token: null, repeats: false, preview: 'x', channels: [], tags: [], comments_count: 0 };
+}
+
+/*
+ * A group that has gone out (or failed) is answered by its result screen,
+ * not by an editor that can no longer change it. A draft, a scheduled post
+ * and a post still on its way keep opening the editor.
+ */
+it.each([['PUBLISHED'], ['ERROR']])('opens the result screen for a %s post', async (state) => {
+    const { w, router } = await mountPage({ mode: 'list' });
+    usePostsStore().list = [listRow('group-9', state)];
+
+    w.findComponent(PostList).vm.$emit('edit', 'group-9');
+    await flushPromises();
+
+    expect(router.currentRoute.value.name).toBe('post-result');
+    expect(router.currentRoute.value.params.id).toBe('group-9');
+});
+
+it.each([['DRAFT'], ['SCHEDULED'], ['QUEUE']])('keeps opening the editor for a %s post', async (state) => {
+    const { w, router } = await mountPage({ mode: 'list' });
+    usePostsStore().list = [listRow('group-9', state)];
+
+    w.findComponent(PostList).vm.$emit('edit', 'group-9');
+    await flushPromises();
+
+    expect(router.currentRoute.value.name).toBe('post-edit');
 });
 
 /*

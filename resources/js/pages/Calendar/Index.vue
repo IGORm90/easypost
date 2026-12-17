@@ -486,7 +486,13 @@ function onGridError(): void {
 // and the editor comes back here after a save — where a fresh load()
 // picks the saved post up, so this page needs no "saved" hook of its own.
 function onEdit(groupId: string): void {
-    void router.push({ name: 'post-edit', params: { id: groupId } });
+    // A group that has settled (gone out, or failed) is answered by its
+    // result screen; the editor cannot change what already happened. The
+    // state comes from what this page already holds — nothing is fetched.
+    const known = postsStore.list.find((row) => row.id === groupId) ?? postsStore.entries.find((entry) => entry.id === groupId);
+    const settled = known !== undefined && (known.state === 'PUBLISHED' || known.state === 'ERROR');
+
+    void router.push({ name: settled ? 'post-result' : 'post-edit', params: { id: groupId } });
 }
 
 /**

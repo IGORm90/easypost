@@ -154,7 +154,12 @@ class TelegramProvider implements DeclaresAuthFields, ManualTokenAuth, SocialPro
             internalId: $chatId,
             name: (string) $name,
             token: $botToken,
-            settings: ['chat_id' => $chatId],
+            // A public chat's username is what makes a message linkable
+            // (t.me/{username}/{id}); a private one has none, and gets no link.
+            settings: array_filter([
+                'chat_id' => $chatId,
+                'username' => is_string($chat['username'] ?? null) && $chat['username'] !== '' ? $chat['username'] : null,
+            ]),
         );
     }
 
@@ -166,6 +171,7 @@ class TelegramProvider implements DeclaresAuthFields, ManualTokenAuth, SocialPro
     {
         $token = (string) $integration->token;
         $chatId = (string) ($integration->settings['chat_id'] ?? $integration->internal_id);
+        $username = $integration->settings['username'] ?? null;
 
         $results = [];
         $previousMessageId = null;
@@ -185,8 +191,13 @@ class TelegramProvider implements DeclaresAuthFields, ManualTokenAuth, SocialPro
                 throw $e;
             }
 
-            $results[$index] = $result;
             $previousMessageId = (int) $result->releaseId;
+
+            // A media group's release id is its first message, which is the
+            // one the link should open.
+            $results[$index] = is_string($username) && $username !== ''
+                ? new PostResultDto($result->releaseId, "https://t.me/{$username}/{$result->releaseId}")
+                : $result;
         }
 
         return $results;

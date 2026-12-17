@@ -14,6 +14,7 @@ import Queue from './pages/Queue/Index.vue';
 import Media from './pages/Media/Index.vue';
 import Calendar from './pages/Calendar/Index.vue';
 import PostEditorPage from './pages/Posts/Editor.vue';
+import PostResultPage from './pages/Posts/Result.vue';
 import Landing from './pages/Landing/Index.vue';
 import AdminUsers from './pages/Admin/Users.vue';
 import IntegrationsCallback from './pages/Integrations/Callback.vue';
@@ -55,6 +56,8 @@ const router = createRouter({
         // it from anywhere. Literal `new` before the `:id` route.
         { path: '/posts/new', name: 'post-create', component: PostEditorPage, meta: { requiresAuth: true, navSection: 'post-create' } },
         { path: '/posts/:id/edit', name: 'post-edit', component: PostEditorPage, meta: { requiresAuth: true } },
+        // How a published (or failed) group went — see pages/Posts/Result.vue.
+        { path: '/posts/:id/result', name: 'post-result', component: PostResultPage, meta: { requiresAuth: true } },
         { path: '/workspaces', name: 'workspaces', component: Workspaces, meta: { requiresAuth: true, navSection: 'workspaces' } },
         { path: '/workspaces/create', name: 'workspace-create', component: CreateWorkspace, meta: { requiresAuth: true, navSection: 'workspaces' } },
         { path: '/channels', name: 'channels', component: Channels, meta: { requiresAuth: true } },

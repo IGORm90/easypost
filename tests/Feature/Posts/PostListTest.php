@@ -47,6 +47,26 @@ function listIds(TestResponse $response): array
     return collect((array) $response->json('data'))->pluck('id')->all();
 }
 
+/**
+ * One group's row out of a list response.
+ *
+ * @param  TestResponse<Response>  $response
+ * @return array<string, mixed>
+ */
+function listRowOf(TestResponse $response, PostGroup $group): array
+{
+    /** @var list<array<string, mixed>> $rows */
+    $rows = (array) $response->json('data');
+
+    foreach ($rows as $row) {
+        if ($row['id'] === $group->id) {
+            return $row;
+        }
+    }
+
+    throw new RuntimeException("Group {$group->id} is not in the list.");
+}
+
 /** @return array{0: Organization, 1: Integration} */
 function listOrg(): array
 {
@@ -444,4 +464,31 @@ it('reads a period bound as the instant it names, whatever offset it is written 
 
     expect($ids)->toContain($before->id);
     expect($ids)->not->toContain($inside->id);
+});
+
+it('carries each channel\'s release link on its row, taken from the root segment of its thread', function () {
+    [$org, $integration] = listOrg();
+    $group = listGroup($org, $integration, PostState::PUBLISHED, '2026-12-17 10:00:00');
+    // Straight to the table, like touchListGroup(): no tenant context outside a request.
+    DB::table('posts')->where('post_group_id', $group->id)->update(['release_url' => 'https://example.test/root']);
+    Post::factory()->for($group, 'group')->create([
+        'organization_id' => $org->id,
+        'integration_id' => $integration->id,
+        'order' => 1,
+        'release_url' => 'https://example.test/reply',
+    ]);
+
+    $row = listRowOf($this->getJson('/api/posts', ['X-Organization' => $org->id]), $group);
+
+    expect($row['channels'])->toHaveCount(1)
+        ->and($row['channels'][0]['release_url'])->toBe('https://example.test/root');
+});
+
+it('gives a channel that has not published no release link', function () {
+    [$org, $integration] = listOrg();
+    $group = listGroup($org, $integration, PostState::SCHEDULED, '2026-12-17 10:00:00');
+
+    $row = listRowOf($this->getJson('/api/posts', ['X-Organization' => $org->id]), $group);
+
+    expect($row['channels'][0]['release_url'])->toBeNull();
 });

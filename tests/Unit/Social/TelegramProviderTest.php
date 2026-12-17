@@ -83,10 +83,21 @@ it('authenticates by verifying the bot token and chat id via getChat', function 
     expect($result->internalId)->toBe('-1001234567890')
         ->and($result->name)->toBe('My Announcements Channel')
         ->and($result->token)->toBe('bot-token-123:AAAA')
-        ->and($result->settings)->toBe(['chat_id' => '-1001234567890']);
+        ->and($result->settings)->toBe(['chat_id' => '-1001234567890', 'username' => 'my_announcements']);
 
     Http::assertSent(fn ($request) => str_contains($request->url(), 'getChat')
         && $request['chat_id'] === '-1001234567890');
+});
+
+it('stores no username for a private chat, which has none to link to', function () {
+    $chat = telegramFixture('telegram_get_chat');
+    unset($chat['result']['username']);
+    Http::fake(['api.telegram.org/bot*/getChat*' => Http::response($chat)]);
+
+    $result = app(ProviderRegistry::class)->get('telegram')
+        ->authenticate(['bot_token' => 'bot-token-123:AAAA', 'chat_id' => '-1001234567890'], 'https://app.test/callback');
+
+    expect($result->settings)->toBe(['chat_id' => '-1001234567890']);
 });
 
 it('rejects a bad bot token/chat id with a provider auth exception', function () {
@@ -175,6 +186,41 @@ it('publishes multiple images via sendMediaGroup', function () {
         ->post($integration, [new PostPayloadDto('gallery', $media)]);
 
     expect($result[0]->releaseId)->toBe('45');
+});
+
+// --- release links -------------------------------------------------------
+
+it('links a message in a public channel to its t.me address', function () {
+    Http::fake(['api.telegram.org/bot*/sendMessage' => Http::response(telegramFixture('telegram_send_message'))]);
+
+    $integration = telegramIntegration(['settings' => ['chat_id' => '-1001234567890', 'username' => 'my_announcements']]);
+    $result = app(ProviderRegistry::class)->get('telegram')
+        ->post($integration, [new PostPayloadDto('hello')]);
+
+    expect($result[0]->releaseUrl)->toBe('https://t.me/my_announcements/42');
+});
+
+it('links a media group to its first message', function () {
+    Http::fake(['api.telegram.org/bot*/sendMediaGroup' => Http::response(telegramFixture('telegram_send_media_group'))]);
+
+    $integration = telegramIntegration(['settings' => ['chat_id' => '-1001234567890', 'username' => 'my_announcements']]);
+    $media = [
+        new MediaDto(path: base_path('tests/Fixtures/social/sample.png'), mimeType: 'image/png'),
+        new MediaDto(path: base_path('tests/Fixtures/social/sample.png'), mimeType: 'image/png'),
+    ];
+    $result = app(ProviderRegistry::class)->get('telegram')
+        ->post($integration, [new PostPayloadDto('gallery', $media)]);
+
+    expect($result[0]->releaseUrl)->toBe('https://t.me/my_announcements/45');
+});
+
+it('gives no link for a chat without a public username', function () {
+    Http::fake(['api.telegram.org/bot*/sendMessage' => Http::response(telegramFixture('telegram_send_message'))]);
+
+    $result = app(ProviderRegistry::class)->get('telegram')
+        ->post(telegramIntegration(), [new PostPayloadDto('hello')]);
+
+    expect($result[0]->releaseUrl)->toBeNull();
 });
 
 // --- error mapping -----------------------------------------------------

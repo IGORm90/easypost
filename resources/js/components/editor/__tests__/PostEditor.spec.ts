@@ -976,3 +976,61 @@ describe('saving into the queue', () => {
         expect(useNoticeStore().message).toBeNull();
     });
 });
+
+function twoChannelGroup(secondState: string, state: string): PostGroupApi {
+    const segment = (id: string, segState: string) => ({
+        id,
+        content: 'text',
+        media_ids: [],
+        order: 0,
+        parent_post_id: null,
+        state: segState,
+        release_url: segState === 'PUBLISHED' ? 'https://example.test/p' : null,
+        error: null,
+        published_at: segState === 'PUBLISHED' ? '2026-12-17T10:00:00.000000Z' : null,
+    });
+
+    return groupApi({
+        state,
+        posts: [
+            { integration_id: 'int-1', settings: {}, value: [segment('p-1', 'PUBLISHED')] },
+            { integration_id: 'int-2', settings: {}, value: [segment('p-2', secondState)] },
+        ],
+    });
+}
+
+it('tells a group that is fully published to leave for its result screen, once it has loaded', async () => {
+    groupFixtures['group-b'] = twoChannelGroup('PUBLISHED', 'PUBLISHED');
+    const w = mount(PostEditor, { props: { groupId: 'group-b' }, global: { stubs: { teleport: true } } });
+    await flushPromises();
+
+    expect(w.emitted('published')).toHaveLength(1);
+});
+
+it('does not send a group still on its way, or an unpublished one, to the result screen', async () => {
+    groupFixtures['group-b'] = twoChannelGroup('QUEUE', 'QUEUE');
+    const mixed = mount(PostEditor, { props: { groupId: 'group-b' }, global: { stubs: { teleport: true } } });
+    await flushPromises();
+    expect(mixed.emitted('published')).toBeUndefined();
+
+    groupFixtures['group-b'] = groupApi();
+    const draft = mount(PostEditor, { props: { groupId: 'group-b' }, global: { stubs: { teleport: true } } });
+    await flushPromises();
+    expect(draft.emitted('published')).toBeUndefined();
+});
+
+it('says how many channels a partly published group has reached', async () => {
+    groupFixtures['group-b'] = twoChannelGroup('QUEUE', 'QUEUE');
+    const w = mount(PostEditor, { props: { groupId: 'group-b' }, global: { stubs: { teleport: true } } });
+    await flushPromises();
+
+    expect(w.get('[data-test="partly-published"]').text()).toContain('Published to 1 of 2 channels');
+});
+
+it('shows no such banner when nothing has gone out', async () => {
+    groupFixtures['group-b'] = groupApi();
+    const w = mount(PostEditor, { props: { groupId: 'group-b' }, global: { stubs: { teleport: true } } });
+    await flushPromises();
+
+    expect(w.find('[data-test="partly-published"]').exists()).toBe(false);
+});

@@ -59,6 +59,17 @@ function onSaved(): void {
     void router.push({ name: 'home' });
 }
 
+/**
+ * A fully published group has nothing left to edit; its result screen is
+ * the page for it. `replace`, not `push`: Back from the result must not
+ * land on an address that immediately redirects forward again.
+ */
+function onPublished(): void {
+    if (groupId.value !== null) {
+        void router.replace({ name: 'post-result', params: { id: groupId.value } });
+    }
+}
+
 function onClose(): void {
     void router.push({ name: 'home' });
 }
@@ -66,6 +77,6 @@ function onClose(): void {
 
 <template>
     <AppLayout>
-        <PostEditor :group-id="groupId" @saved="onSaved" @close="onClose" @dirty="dirty = $event" />
+        <PostEditor :group-id="groupId" @saved="onSaved" @close="onClose" @dirty="dirty = $event" @published="onPublished" />
     </AppLayout>
 </template>

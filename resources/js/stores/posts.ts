@@ -55,6 +55,11 @@ export interface CalendarFilters {
     tags?: string[];
 }
 
+/** A list row's channel: the shared card shape plus the link to its post, once published. */
+export interface PostListChannel extends CalendarIntegration {
+    release_url: string | null;
+}
+
 /**
  * One row of `GET /api/posts` — Block 2's list view, shaped by
  * `PostGroupListResource`. Deliberately NOT a `CalendarEntry`: the
@@ -72,7 +77,7 @@ export interface PostListRow {
     /** See `CalendarEntry.repeats`. */
     repeats: boolean;
     preview: string;
-    channels: CalendarIntegration[];
+    channels: PostListChannel[];
     tags: CalendarTag[];
     comments_count: number;
 }

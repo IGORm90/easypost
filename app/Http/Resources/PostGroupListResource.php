@@ -67,6 +67,9 @@ class PostGroupListResource extends JsonResource
                     'provider_identifier' => $post->integration->provider_identifier,
                     'name' => $post->integration->name,
                     'picture' => $post->integration->picture,
+                    // `unique()` keeps each channel's first row, the thread root,
+                    // so this is the link a reader opens to reach the post itself.
+                    'release_url' => $post->release_url,
                 ])
                 ->values(),
             'tags' => TagResource::collection($this->whenLoaded('tags')),

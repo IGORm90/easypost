@@ -57,7 +57,12 @@ const props = defineProps<{ groupId: string | null }>();
  * `dirty` tells the page whether leaving would lose work, so it can ask
  * first — a page, unlike the modal it replaced, can be left by any link.
  */
-const emit = defineEmits<{ close: []; saved: []; dirty: [boolean] }>();
+/**
+ * `published` is the editor saying "this group is fully out — there is
+ * nothing here to edit, its result screen is the place for it". The page
+ * decides where that is; the editor only reports what it loaded.
+ */
+const emit = defineEmits<{ close: []; saved: []; dirty: [boolean]; published: [] }>();
 
 const { t, locale } = useI18n();
 const integrations = useIntegrationsStore();
@@ -347,6 +352,10 @@ async function init(): Promise<void> {
     await session.open(() => Promise.all([integrations.fetch(), integrations.fetchProviders(), fetchSets(), fetchSignatures(), fetchTags()]));
 
     openedAs.value = composition.value;
+
+    if (session.groupState.value === 'PUBLISHED') {
+        emit('published');
+    }
 }
 
 // The page reuses this component when the address changes from one post
@@ -361,6 +370,9 @@ watch(
 // longer disables it (Finding 2): the composed text can still reach the
 // server, just as a new group.
 const saveDisabled = computed(() => selectedChannelIds.value.length === 0);
+
+/** Some channels are out and the group is not settled: say how far it got, not just that it is locked. */
+const partlyPublished = computed(() => locked.value && session.releasedChannels.value.released > 0 && session.groupState.value !== 'PUBLISHED');
 
 const scheduleNotice = computed(() => (locked.value ? t('editor.lockedRetry') : null));
 
@@ -452,7 +464,10 @@ const previewSegmentsForActive = computed(() =>
             <div class="flex min-w-0 flex-col gap-5">
                 <!-- variant="muted", not "warning" (color.md §3.8): --warning
                      on this screen is reserved for the plan-limit toast. -->
-                <Toast v-if="locked" variant="muted">{{ t('editor.locked') }}</Toast>
+                <Toast v-if="partlyPublished" data-test="partly-published" variant="muted">
+                    {{ t('editor.partlyPublished', { released: session.releasedChannels.value.released, total: session.releasedChannels.value.total }) }}
+                </Toast>
+                <Toast v-else-if="locked" variant="muted">{{ t('editor.locked') }}</Toast>
                 <Toast v-if="networkError" variant="danger" @dismiss="networkError = false">{{ t('editor.networkError') }}</Toast>
                 <Toast v-if="generalErrors.length" variant="danger" @dismiss="generalErrors = []">
                     <p v-for="(message, index) in generalErrors" :key="index">{{ message }}</p>

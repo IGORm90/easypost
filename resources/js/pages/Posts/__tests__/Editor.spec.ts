@@ -13,7 +13,7 @@ const { PostEditorStub } = vi.hoisted(() => ({
     PostEditorStub: {
         name: 'PostEditor',
         props: { groupId: { type: String, default: null } },
-        emits: ['saved', 'close', 'dirty'],
+        emits: ['saved', 'close', 'dirty', 'published'],
         template: '<div data-test="editor" />',
     },
 }));
@@ -28,6 +28,7 @@ function makeRouter() {
             { path: '/channels', name: 'channels', component: { template: '<div />' } },
             { path: '/posts/new', name: 'post-create', component: EditorPage },
             { path: '/posts/:id/edit', name: 'post-edit', component: EditorPage },
+            { path: '/posts/:id/result', name: 'post-result', component: { template: '<div />' } },
         ],
     });
 }
@@ -110,4 +111,17 @@ it('leaves without asking when nothing changed', async () => {
 
     expect(confirm).not.toHaveBeenCalled();
     expect(router.currentRoute.value.name).toBe('channels');
+});
+
+it('moves on to the result screen when the post it opened turns out to be fully published', async () => {
+    const { editor, router } = await mountAt('/posts/group-7/edit');
+
+    editor().vm.$emit('published');
+    await flushPromises();
+
+    expect(router.currentRoute.value.name).toBe('post-result');
+    expect(router.currentRoute.value.params.id).toBe('group-7');
+    // It replaced the edit address: Back must not bounce into a redirect loop.
+    await router.back();
+    expect(router.currentRoute.value.name).not.toBe('post-edit');
 });

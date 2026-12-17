@@ -110,6 +110,10 @@ export function useEditorSession(options: { groupId: () => string | null; signat
      * the text, and therefore this flag, unchanged.
      */
     const loadedFromServer = ref(false);
+    /** The loaded group's own state, so the page can tell a settled group from one still on its way. */
+    const groupState = ref<string | null>(null);
+    /** How many of the loaded group's channels have fully released, out of how many it has. */
+    const releasedChannels = ref({ released: 0, total: 0 });
 
     /**
      * What the server answered to the last successful save: the stored time,
@@ -278,6 +282,8 @@ export function useEditorSession(options: { groupId: () => string | null; signat
         groupLocked.value = false;
         pendingSaveType.value = null;
         loadedFromServer.value = false;
+        groupState.value = null;
+        releasedChannels.value = { released: 0, total: 0 };
         shareToken.value = null;
     }
 
@@ -294,6 +300,12 @@ export function useEditorSession(options: { groupId: () => string | null; signat
         const { data } = await api.get<PostGroupApi>(`/posts/${id}`);
 
         loadedFromServer.value = true;
+        groupState.value = data.state;
+        releasedChannels.value = {
+            // A channel counts once every segment of its thread is out.
+            released: data.posts.filter((chain) => chain.value.every((segment) => segment.published_at !== null)).length,
+            total: data.posts.length,
+        };
         shareToken.value = data.share_token;
         selectedTags.value = [...data.tags];
         publishDate.value = data.publish_date;
@@ -496,6 +508,8 @@ export function useEditorSession(options: { groupId: () => string | null; signat
         repeat,
         shareToken,
         loadedFromServer,
+        groupState: computed(() => groupState.value),
+        releasedChannels: computed(() => releasedChannels.value),
         lastSaved,
         pendingSaveType: computed(() => pendingSaveType.value),
         locked: computed(() => groupLocked.value),

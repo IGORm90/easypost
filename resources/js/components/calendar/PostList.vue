@@ -160,6 +160,8 @@ function timeLabel(iso: string | null): string {
     }).format(new Date(iso));
 }
 
+const linkedChannels = (row: PostListRow) => row.channels.filter((channel) => channel.release_url !== null);
+
 const channelNames = (row: PostListRow): string => row.channels.map((channel) => channel.name).join(', ');
 </script>
 
@@ -266,7 +268,28 @@ const channelNames = (row: PostListRow): string => row.channels.map((channel) =>
                             </span>
                         </td>
                         <td class="px-3.5 py-3">
-                            <Badge :status="badgeStatus(row)">{{ t(`calendar.state.${row.state}`) }}</Badge>
+                            <span class="flex items-center gap-2">
+                                <Badge :status="badgeStatus(row)">{{ t(`calendar.state.${row.state}`) }}</Badge>
+                                <!-- Only a published row has anything on a network to open; a
+                                     channel that gave no address gets no icon rather than a dead one. -->
+                                <template v-if="row.state === 'PUBLISHED'">
+                                    <a
+                                        v-for="channel in linkedChannels(row)"
+                                        :key="channel.id"
+                                        data-test="release-link"
+                                        :href="channel.release_url ?? undefined"
+                                        target="_blank"
+                                        rel="noopener noreferrer"
+                                        class="inline-flex h-6 w-6 items-center justify-center rounded text-muted hover:text-text focus:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+                                    >
+                                        <span class="sr-only">{{ t('calendar.list.openPost', { channel: channel.name }) }}</span>
+                                        <svg class="h-3.5 w-3.5" viewBox="0 0 20 20" fill="currentColor" aria-hidden="true">
+                                            <path d="M11 3a1 1 0 100 2h2.59l-6.3 6.29a1 1 0 101.42 1.42L15 6.41V9a1 1 0 102 0V4a1 1 0 00-1-1h-5z" />
+                                            <path d="M5 5a2 2 0 00-2 2v8a2 2 0 002 2h8a2 2 0 002-2v-3a1 1 0 10-2 0v3H5V7h3a1 1 0 000-2H5z" />
+                                        </svg>
+                                    </a>
+                                </template>
+                            </span>
                         </td>
                         <td class="px-3.5 py-2 text-right">
                             <PostActionsMenu

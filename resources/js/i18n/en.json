@@ -410,7 +410,8 @@
         "post": "Post",
         "tags": "Tags",
         "status": "Status"
-      }
+      },
+      "openPost": "Open the post on {channel}"
     },
     "repeatIndicator": "Repeating post",
     "removeConfirmRepeating": "Delete this post? It is the next occurrence of a repeating post, so deleting it also stops the series.",
@@ -704,7 +705,8 @@
       "signatureLabel": "Signature for every channel",
       "signatureHint": "Goes at the end of the last message. A different one for a single channel is set under \"Texts per channel\"."
     },
-    "leaveConfirm": "The post is not saved. Leave and lose the changes?"
+    "leaveConfirm": "The post is not saved. Leave and lose the changes?",
+    "partlyPublished": "Published to {released} of {total} channels. The rest can still change; saving now creates the post as a new one."
   },
   "preview": {
     "title": "Preview",
@@ -946,5 +948,25 @@
     "footer": {
       "copyright": "© {year} EasyPost"
     }
+  },
+  "postResult": {
+    "title": "Publishing result",
+    "subtitlePublished": "Your post went out to every channel.",
+    "subtitleFailed": "Some channels did not publish. Retry sends only the ones that failed.",
+    "subtitleWaiting": "Publishing is in progress. This page updates by itself.",
+    "loadError": "Could not load this post.",
+    "channelRemoved": "Channel removed",
+    "outcome": {
+      "published": "Published",
+      "failed": "Failed",
+      "queued": "Queued"
+    },
+    "partial": "{published} of {total} parts published",
+    "openIn": "Open in {network}",
+    "content": "Post",
+    "retry": "Retry",
+    "newPost": "New post",
+    "edit": "Edit",
+    "duplicate": "Duplicate"
   }
 }
