@@ -2,6 +2,7 @@ import { mount, flushPromises } from '@vue/test-utils';
 import { createPinia, setActivePinia } from 'pinia';
 import PostEditor from '../PostEditor.vue';
 import { useAuthStore } from '../../../stores/auth';
+import { useNoticeStore } from '../../../stores/notice';
 import type { Integration, Provider } from '../../../stores/integrations';
 import type { PostGroupApi } from '../types';
 import ChannelPicker from '../ChannelPicker.vue';
@@ -118,6 +119,8 @@ beforeEach(() => {
         if (url === '/integrations') return Promise.resolve({ data: [bluesky()] });
         if (url === '/providers') return Promise.resolve({ data: [blueskyProvider()] });
         if (url === '/sets') return Promise.resolve({ data: [] });
+        // «В очередь»: the nearest-slot hint the schedule card asks for.
+        if (url === '/posts/find-slot') return Promise.resolve({ data: { publish_date: '2026-08-20T09:00:00+00:00' } });
         if (url === '/signatures') return Promise.resolve({ data: [] });
         if (url === '/tags') return Promise.resolve({ data: [] });
         // Task 1.6: the comment thread mounts alongside an existing
@@ -916,4 +919,60 @@ it('offers several free slots as buttons and applies the one clicked', async () 
     await options[1].trigger('click');
     expect((w.get('#publish-date').element as HTMLInputElement).value).toBe('2026-08-20T14:00');
     expect(w.findAll('[data-test="slot-option"]')[1].attributes('aria-pressed')).toBe('true');
+});
+
+/*
+ * «В очередь»: the server picks the slot when it saves. The toast says what
+ * really happened — and says so plainly when it is not the slot the user was
+ * shown, because someone else took it first.
+ */
+describe('saving into the queue', () => {
+    async function queue(savedBody: Record<string, unknown>) {
+        const w = await mountReady();
+        await selectChannelAndType(w, 'queued content');
+        await chooseMode(w, en.editor.publish.modeQueue);
+        await flushPromises();
+        useAuthStore().user = { ...(useAuthStore().user as object), timezone: 'Europe/Moscow' } as never;
+        post.mockResolvedValueOnce({ data: { id: 'group-1', ...savedBody } });
+
+        await w.get('[data-test="publish-primary"]').trigger('click');
+        await flushPromises();
+
+        return w;
+    }
+
+    it('sends type=queue without a date and ends the session', async () => {
+        const w = await queue({ publish_date: '2026-08-20T09:01:10+00:00', queued_slot: '2026-08-20T09:00:00+00:00' });
+
+        expect(post).toHaveBeenCalledWith('/posts', expect.objectContaining({ type: 'queue', publish_date: null }));
+        expect(w.emitted('saved')).toBeTruthy();
+    });
+
+    it('confirms the real time when the post took the slot it was shown', async () => {
+        await queue({ publish_date: '2026-08-20T09:01:10+00:00', queued_slot: '2026-08-20T09:00:00+00:00' });
+
+        const message = useNoticeStore().message;
+        expect(message).toContain('12:00');
+        expect(message).toMatch(/^Queued for/);
+    });
+
+    it('says the slot was taken when the post landed on a later one', async () => {
+        await queue({ publish_date: '2026-08-20T13:00:40+00:00', queued_slot: '2026-08-20T13:00:00+00:00' });
+
+        const message = useNoticeStore().message;
+        expect(message).toContain('12:00'); // the slot it was shown (09:00 UTC)
+        expect(message).toContain('4:00 PM'); // where it really went (13:00 UTC; en renders 12-hour time)
+        expect(message).toContain('was taken');
+    });
+
+    it('leaves no notice behind after a save that is not a queue', async () => {
+        const w = await mountReady();
+        await selectChannelAndType(w, 'content');
+        post.mockResolvedValueOnce({ data: { id: 'group-1' } });
+        await chooseMode(w, en.editor.publish.modeNow);
+        await w.findAll('button').find((b) => b.text() === 'Publish now')!.trigger('click');
+        await flushPromises();
+
+        expect(useNoticeStore().message).toBeNull();
+    });
 });

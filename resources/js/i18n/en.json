@@ -9,6 +9,7 @@
     "menu": "Menu",
     "channels": "Channels",
     "media": "Media",
+    "queue": "Queue",
     "workspaces": "Workspaces",
     "settingsProfile": "Profile and plan",
     "settingsTeam": "Team",
@@ -541,7 +542,12 @@
       "findSlotError": "Could not find a free slot. Please try again.",
       "publishDate": "Publish date",
       "timezoneHint": "Times are shown in your timezone ({tz}).",
-      "freeSlots": "Free slots"
+      "freeSlots": "Free slots",
+      "quickTime": "Quick time"
+    },
+    "queue": {
+      "queued": "Queued for {when}",
+      "shifted": "Slot {slot} was taken — the post is queued for {when}"
     },
     "actions": {
       "schedule": "Schedule",
@@ -648,8 +654,14 @@
       "modeLabel": "When to publish",
       "modeNow": "Now",
       "modeSchedule": "At a time",
+      "modeQueue": "In queue",
       "scheduleFor": "Schedule for {when}",
       "needsDate": "Pick a date and time, or find a free slot.",
+      "queueNow": "Add to queue",
+      "queueLoading": "Looking for a slot…",
+      "nextSlot": "Nearest slot: {when}",
+      "noSlots": "No free slots in the next 60 days — add times to the channel schedule.",
+      "queueHint": "The post takes the nearest free slot at the moment you save.",
       "slotHint": "Next free slot in this channel's schedule.",
       "channelCount": "Channels: {count}"
     },
@@ -716,6 +728,26 @@
         "successMany": "{count} channels connected."
       }
     }
+  },
+  "queue": {
+    "title": "Queue",
+    "intro": "Each channel's upcoming slots. A post saved with \"In queue\" takes the nearest free one.",
+    "periodLabel": "Period",
+    "weeks": "{count} wk",
+    "free": "Free",
+    "state": {
+      "SCHEDULED": "Scheduled",
+      "QUEUE": "Publishing",
+      "PUBLISHED": "Published"
+    },
+    "editSchedule": "Edit schedule",
+    "saveSchedule": "Save schedule",
+    "scheduleSaveFailed": "Could not save the schedule. Please try again.",
+    "noSlots": "This channel has no slots.",
+    "noSlotsLink": "Set times in the channel settings",
+    "noChannels": "No channels yet — connect one to start filling the queue.",
+    "noChannelsLink": "Open channels",
+    "loadError": "Could not load the queue. Please try again."
   },
   "media": {
     "title": "Media library",

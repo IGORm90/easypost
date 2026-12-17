@@ -7,6 +7,7 @@ import LanguageSwitcher from '../components/LanguageSwitcher.vue';
 import TimezoneClock from '../components/TimezoneClock.vue';
 import OrganizationSwitcher from '../components/OrganizationSwitcher.vue';
 import LimitToast from '../components/ui/LimitToast.vue';
+import NoticeToast from '../components/ui/NoticeToast.vue';
 import ImpersonationBanner from '../components/admin/ImpersonationBanner.vue';
 import MonitoringLinks from '../components/admin/MonitoringLinks.vue';
 import { useAuthStore } from '../stores/auth';
@@ -30,6 +31,7 @@ const route = useRoute();
 const MAIN_ITEMS = [
     { name: 'home', label: 'calendar.title', icon: 'M3 5h18v16H3zM3 10h18M8 3v4M16 3v4' },
     { name: 'channels', label: 'nav.channels', icon: 'M6 14.5a2.5 2.5 0 100-5 2.5 2.5 0 000 5zM18 8.5a2.5 2.5 0 100-5 2.5 2.5 0 000 5zM18 20.5a2.5 2.5 0 100-5 2.5 2.5 0 000 5zM8.2 11l7.6-4M8.2 13l7.6 4' },
+    { name: 'queue', label: 'nav.queue', icon: 'M4 6h16M4 12h16M4 18h10' },
     { name: 'media', label: 'nav.media', icon: 'M3 4h18v16H3zM21 16l-5-5-9 9M9 12a2 2 0 100-4 2 2 0 000 4z' },
     { name: 'workspaces', label: 'nav.workspaces', icon: 'M3 3h7v7H3zM14 3h7v7h-7zM3 14h7v7H3zM14 14h7v7h-7z' },
 ] as const;
@@ -92,6 +94,10 @@ const initials = computed(() =>
              for the whole authenticated app, not per-page; see
              LimitToast.vue's docblock. -->
         <LimitToast />
+
+        <!-- What a save just did (e.g. the real time of a queued post) — it has
+             to outlive the editor, which closes on save; see NoticeToast.vue. -->
+        <NoticeToast />
 
         <!-- Task 1.7: one instance for the whole authenticated app — there
              is no App.vue (app.ts does `createApp(RouterView)`). -->

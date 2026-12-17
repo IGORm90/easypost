@@ -5,13 +5,16 @@ namespace App\Services\Posts;
 use App\Enums\PostState;
 use App\Models\Integration;
 use App\Models\Post;
+use App\Services\Posts\Exceptions\NoFreeSlotException;
 use Illuminate\Auth\Access\AuthorizationException;
 use Illuminate\Support\Carbon;
-use RuntimeException;
+use Illuminate\Support\Collection;
 
 /**
- * Picks the next free publish instant for one channel's weekly recurring
- * schedule (Task 21's `GET /api/posts/find-slot?integration_id=`).
+ * Picks the next free publish instants for a set of channels' weekly
+ * recurring schedules — Task 21's `GET /api/posts/find-slot` and the
+ * «В очередь» (`type=queue`) save, which must agree because the first is
+ * the hint for the second.
  *
  * TIMEZONE: `IntegrationTimeSlot::minutes_from_week_start` is anchored to
  * **Monday 00:00 UTC**, not any user's or organization's local zone — see
@@ -38,69 +41,73 @@ use RuntimeException;
 class SlotFinderService
 {
     /**
-     * Upper bound on how many weeks ahead this searches before giving up.
-     * A channel with every slot permanently double-booked for two years
-     * straight is not a case this product needs to support gracefully —
-     * this exists only to turn a hypothetical infinite loop into a loud,
-     * diagnosable failure.
+     * How far ahead a slot may be. A post "put in the queue" that lands
+     * half a year out is not what anyone expects from the word; running out
+     * of slots inside this horizon is a schedule that needs more times, and
+     * is reported as such (NoFreeSlotException) rather than answered with a
+     * far-future date.
      */
-    private const int MAX_WEEKS_TO_SEARCH = 104;
-
-    public function findNextFreeSlot(string $integrationId): Carbon
-    {
-        return $this->findNextFreeSlots($integrationId, 1)[0];
-    }
+    private const int HORIZON_DAYS = 60;
 
     /**
-     * The next `$count` free instants for one channel, earliest first —
-     * the «Кобальт» composer offers several as buttons rather than only
-     * the single next one. Same search and the same "occupied" rule as
-     * before; it just keeps collecting instead of returning the first.
+     * The next `$count` free instants, earliest first, for ONE post going to
+     * all of `$integrationIds` — a post group has a single publish_date, so
+     * an instant counts only when it is free on every one of the channels.
      *
-     * A channel with no configured slots has no schedule to enumerate, so
-     * it answers the single fallback instant (now + 1h, rounded) however
-     * many were asked for — inventing several "free slots" there would
-     * present arbitrary times as if the channel's schedule had produced
-     * them.
+     * Candidates come from the UNION of the channels' slots (an intersection
+     * would usually be empty); a channel with no slots of its own therefore
+     * produces none, but is still checked for occupancy. `$excludeGroupId`
+     * is the group being re-saved: its own current time must not read as
+     * "taken", or re-saving a queued post would push it a slot further every
+     * time.
      *
+     * A candidate must be later than now plus the jitter window plus a
+     * minute, so the jittered publish_date that is actually stored cannot
+     * land in the past.
+     *
+     * Fewer than `$count` within the horizon returns what was found; finding
+     * nothing at all throws.
+     *
+     * @param  list<string>  $integrationIds
      * @return list<Carbon>
+     *
+     * @throws NoFreeSlotException
      */
-    public function findNextFreeSlots(string $integrationId, int $count): array
+    public function findNextFreeSlots(array $integrationIds, int $count, ?string $excludeGroupId = null): array
     {
         // Org-scoped via BelongsToOrganization's global scope, same
         // pattern as PostGroupService::resolveIntegrations(): a
-        // cross-tenant id resolves to null here even though it exists. FindSlotRequest
-        // already refuses it (a 422 identical to a missing id), so this 403 is a
-        // backstop for a caller that does not go through that request.
-        $integration = Integration::query()->find($integrationId);
+        // cross-tenant id is simply not found here even though it exists.
+        // FindSlotRequest already refuses it (a 422 identical to a missing
+        // id), so this 403 is a backstop for a caller that does not go
+        // through that request.
+        $integrationIds = array_values(array_unique($integrationIds));
+        $integrations = Integration::query()->whereIn('id', $integrationIds)->get();
 
-        if ($integration === null) {
+        if ($integrations->count() !== count($integrationIds)) {
             throw new AuthorizationException;
         }
 
-        $slots = $integration->timeSlots()
-            ->orderBy('minutes_from_week_start')
-            ->pluck('minutes_from_week_start');
+        $minutes = $this->slotMinutes($integrations);
 
-        if ($slots->isEmpty()) {
-            return [$this->roundUpToFiveMinutes(Carbon::now()->addHour())];
-        }
-
+        $jitter = (int) config('publishing.jitter_seconds');
         $now = Carbon::now();
+        $earliest = $now->copy()->addSeconds($jitter + 60);
+        $latest = $now->copy()->addDays(self::HORIZON_DAYS);
         $weekStart = $this->weekStartUtc($now);
         $found = [];
 
-        for ($week = 0; $week < self::MAX_WEEKS_TO_SEARCH; $week++) {
+        for ($week = 0; $minutes !== [] && $weekStart->copy()->addWeeks($week)->lessThanOrEqualTo($latest); $week++) {
             $candidateWeekStart = $weekStart->copy()->addWeeks($week);
 
-            foreach ($slots as $minutes) {
-                $candidate = $candidateWeekStart->copy()->addMinutes((int) $minutes);
+            foreach ($minutes as $slotMinutes) {
+                $candidate = $candidateWeekStart->copy()->addMinutes($slotMinutes);
 
-                if ($candidate->lessThanOrEqualTo($now)) {
+                if ($candidate->lessThanOrEqualTo($earliest) || $candidate->greaterThan($latest)) {
                     continue;
                 }
 
-                if (! $this->isOccupied($integration, $candidate)) {
+                if (! $this->isOccupied($integrationIds, $candidate, $jitter, $excludeGroupId)) {
                     $found[] = $candidate;
 
                     if (count($found) >= $count) {
@@ -110,16 +117,62 @@ class SlotFinderService
             }
         }
 
-        // Fewer than asked for within the search window: what was found
-        // is still useful. Only finding nothing at all is the loud,
-        // diagnosable failure MAX_WEEKS_TO_SEARCH exists for.
-        if ($found !== []) {
-            return $found;
+        if ($found === []) {
+            throw NoFreeSlotException::withinDays(self::HORIZON_DAYS);
         }
 
-        throw new RuntimeException(
-            "No free slot found for integration {$integration->id} within ".self::MAX_WEEKS_TO_SEARCH.' weeks.'
-        );
+        return $found;
+    }
+
+    /**
+     * One channel's slots from now to the end of the `$weeks`-th week of the
+     * weekly grid (weeks run Monday 00:00 UTC to Monday, like the slots
+     * themselves), earliest first — the «Очередь» page's rows. Unlike
+     * findNextFreeSlots() it does not care whether a slot is taken: the page
+     * wants to show the taken ones too.
+     *
+     * @return list<Carbon>
+     */
+    public function upcomingSlots(Integration $integration, int $weeks): array
+    {
+        $now = Carbon::now();
+        $weekStart = $this->weekStartUtc($now);
+        $minutes = $this->slotMinutes(collect([$integration]));
+        $slots = [];
+
+        for ($week = 0; $week < $weeks; $week++) {
+            foreach ($minutes as $slotMinutes) {
+                $candidate = $weekStart->copy()->addWeeks($week)->addMinutes($slotMinutes);
+
+                if ($candidate->greaterThan($now)) {
+                    $slots[] = $candidate;
+                }
+            }
+        }
+
+        return $slots;
+    }
+
+    /**
+     * Every distinct minute-of-week any of the channels has a slot at,
+     * ascending.
+     *
+     * @param  Collection<int, Integration>  $integrations
+     * @return list<int>
+     */
+    private function slotMinutes(Collection $integrations): array
+    {
+        $minutes = [];
+
+        foreach ($integrations as $integration) {
+            foreach ($integration->timeSlots()->pluck('minutes_from_week_start') as $value) {
+                $minutes[(int) $value] = (int) $value;
+            }
+        }
+
+        sort($minutes);
+
+        return $minutes;
     }
 
     /**
@@ -136,9 +189,10 @@ class SlotFinderService
     }
 
     /**
-     * "Occupied" is scoped to THIS channel only: another PostGroup with a
-     * segment on the SAME integration at the exact candidate instant
-     * blocks it, but a post scheduled to a different channel at the same
+     * "Occupied" is judged per channel, and the candidate is taken only if it
+     * is free on EVERY one of `$integrationIds`: another PostGroup with a
+     * segment on any of them within the jitter window of the candidate
+     * blocks it, but a post scheduled to a channel NOT in the set at the same
      * moment does not — posting to two different networks at once is the
      * normal case (a cross-posted campaign), not a conflict. Only
      * SCHEDULED/QUEUE/PUBLISHED groups count: a DRAFT's `publish_date` is
@@ -153,27 +207,28 @@ class SlotFinderService
      * list would mean almost every real upcoming post no longer counts
      * as occupying its slot at all, defeating this method's entire
      * purpose.
+     *
+     * @param  list<string>  $integrationIds
      */
-    private function isOccupied(Integration $integration, Carbon $candidate): bool
+    private function isOccupied(array $integrationIds, Carbon $candidate, int $window, ?string $excludeGroupId): bool
     {
+        // A scheduled post is stored at its slot ± `publishing.jitter_seconds`
+        // (PostGroupService::applyJitter), never at the slot's exact instant, so
+        // "occupied" has to look at that whole window. Exact equality saw a
+        // jittered post's slot as free and put the next post on top of it.
         return Post::query()
-            ->where('integration_id', $integration->id)
-            ->whereHas('group', function ($query) use ($candidate): void {
-                $query->where('publish_date', $candidate)
+            ->whereIn('integration_id', $integrationIds)
+            ->whereHas('group', function ($query) use ($candidate, $window, $excludeGroupId): void {
+                $query->whereBetween('publish_date', [
+                    $candidate->copy()->subSeconds($window),
+                    $candidate->copy()->addSeconds($window),
+                ])
                     ->whereIn('state', [PostState::SCHEDULED, PostState::QUEUE, PostState::PUBLISHED]);
+
+                if ($excludeGroupId !== null) {
+                    $query->where('post_groups.id', '!=', $excludeGroupId);
+                }
             })
             ->exists();
-    }
-
-    private function roundUpToFiveMinutes(Carbon $date): Carbon
-    {
-        $date = $date->copy()->second(0)->microsecond(0);
-        $remainder = $date->minute % 5;
-
-        if ($remainder !== 0) {
-            $date->addMinutes(5 - $remainder);
-        }
-
-        return $date;
     }
 }

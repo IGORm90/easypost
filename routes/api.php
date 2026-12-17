@@ -17,6 +17,7 @@ use App\Http\Controllers\Api\PostController;
 use App\Http\Controllers\Api\PostErrorController;
 use App\Http\Controllers\Api\ProfileController;
 use App\Http\Controllers\Api\PublicPostController;
+use App\Http\Controllers\Api\QueueController;
 use App\Http\Controllers\Api\SetController;
 use App\Http\Controllers\Api\SignatureController;
 use App\Http\Controllers\Api\TagController;
@@ -201,6 +202,11 @@ Route::middleware('auth:sanctum')->group(function () {
  * guarantee against a race is PostGroupService::create()'s/duplicate()'s
  * own withLimit() call, not this middleware.
  */
+// The «Очередь» page: each channel's upcoming slots and what holds them. A
+// read of the organization's own posts, so no `role:`/`plan:` — same bar as
+// GET /api/calendar.
+Route::get('queue', [QueueController::class, 'index'])->middleware(['auth:sanctum', 'organization']);
+
 Route::middleware(['auth:sanctum', 'organization'])->prefix('posts')->group(function () {
     // Block 2: GET /api/posts — the paginated list view of the same
     // groups the calendar renders as a grid. No `role:`/`plan:`, same
@@ -226,6 +232,11 @@ Route::middleware(['auth:sanctum', 'organization'])->prefix('posts')->group(func
     // normal global scope, not a manual withoutGlobalScope() the way
     // MissedPostsService's scan queries are.
     Route::get('errors', [PostErrorController::class, 'index']);
+    // The banner's "×": stamps the failures it showed as read, org-wide. A
+    // write made on the organization's behalf, so an impersonating superadmin
+    // may not do it; otherwise same bar as the read above.
+    Route::post('errors/dismiss', [PostErrorController::class, 'dismiss'])
+        ->middleware('deny_while_impersonating');
     Route::get('{group}', [PostController::class, 'show']);
     Route::put('{group}', [PostController::class, 'update']);
     Route::delete('{group}', [PostController::class, 'destroy']);

@@ -127,10 +127,10 @@ it('keeps the calendar usable when the error list itself cannot be loaded', asyn
 });
 
 /*
- * The banner had no way out: it renders whenever /posts/errors returns a
- * non-empty list, sits above the calendar grid, and only disappears once
- * every group is retried away. An operator who has already seen it needs
- * to be able to put it aside.
+ * Closing the banner is remembered by the server, organisation-wide: the "×"
+ * stamps the failures it showed (`error_dismissed_at`), and the banner only
+ * ever lists failures that carry no stamp. A failure that arrives later has no
+ * stamp and so brings the banner back on its own.
  */
 it('offers a way to close the banner', async () => {
     const w = await mountBanner();
@@ -140,23 +140,80 @@ it('offers a way to close the banner', async () => {
     );
 });
 
-it('hides the banner when the close button is clicked', async () => {
+it('tells the server which failures were on screen and hides the banner', async () => {
+    get.mockResolvedValue({ data: [failure({ id: 'grp-1' }), failure({ id: 'grp-2' })] });
+
     const w = await mountBanner();
 
     await w.get('[data-test="dismiss-publish-errors"]').trigger('click');
+    await flushPromises();
 
+    expect(post).toHaveBeenCalledWith('/posts/errors/dismiss', { ids: ['grp-1', 'grp-2'] });
     expect(w.find('[data-test="publish-error-banner"]').exists()).toBe(false);
 });
 
-it('stays closed when the calendar moves to another range', async () => {
-    // Dismissal is a decision about this session, not about this month:
-    // paging the calendar refetches, but must not resurrect the banner.
+it('does not render failures that were already dismissed', async () => {
+    get.mockResolvedValue({
+        data: [failure({ id: 'grp-1', error_dismissed_at: '2026-09-11T08:00:00Z' })],
+    });
+
+    const w = await mountBanner();
+
+    // Not even an empty shell: a banner about nothing unread is just noise.
+    expect(w.find('[data-test="publish-error-banner"]').exists()).toBe(false);
+});
+
+it('shows only the unread failures and dismisses only those', async () => {
+    get.mockResolvedValue({
+        data: [
+            failure({ id: 'old', error_dismissed_at: '2026-09-11T08:00:00Z' }),
+            failure({ id: 'new', error: 'Publishing failed on the new post.' }),
+        ],
+    });
+
+    const w = await mountBanner();
+
+    expect(w.text()).toContain('Publishing failed on the new post.');
+    expect(w.text()).not.toContain('Publishing failed on 1 of 2 channels.');
+
+    await w.get('[data-test="dismiss-publish-errors"]').trigger('click');
+    await flushPromises();
+
+    // The read one is not re-sent: only what the person actually saw.
+    expect(post).toHaveBeenCalledWith('/posts/errors/dismiss', { ids: ['new'] });
+});
+
+it('comes back for a failure that arrives after the banner was closed', async () => {
+    get.mockResolvedValue({ data: [failure({ id: 'grp-1' })] });
     const w = await mountBanner();
 
     await w.get('[data-test="dismiss-publish-errors"]').trigger('click');
+    await flushPromises();
+    expect(w.find('[data-test="publish-error-banner"]').exists()).toBe(false);
+
+    // The calendar moves; the server now also reports a failure nobody has seen.
+    get.mockResolvedValue({
+        data: [
+            failure({ id: 'grp-1', error_dismissed_at: '2026-09-11T08:00:00Z' }),
+            failure({ id: 'grp-2', error: 'A brand new failure.' }),
+        ],
+    });
     await w.setProps({ range: { from: '2026-10-01', to: '2026-10-31' } });
     await flushPromises();
 
-    expect(get).toHaveBeenCalledTimes(2);
+    expect(w.find('[data-test="publish-error-banner"]').exists()).toBe(true);
+    expect(w.text()).toContain('A brand new failure.');
+});
+
+it('still closes the banner when remembering that on the server fails', async () => {
+    // Worst case the banner shows again on the next load; a "×" that does
+    // nothing would be worse.
+    post.mockRejectedValue(new Error('network down'));
+
+    const w = await mountBanner();
+
+    await w.get('[data-test="dismiss-publish-errors"]').trigger('click');
+    await flushPromises();
+
     expect(w.find('[data-test="publish-error-banner"]').exists()).toBe(false);
 });

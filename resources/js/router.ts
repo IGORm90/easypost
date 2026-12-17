@@ -10,6 +10,7 @@ import Sets from './pages/Settings/Sets.vue';
 import Signatures from './pages/Settings/Signatures.vue';
 import AcceptInvite from './pages/Invites/Accept.vue';
 import Channels from './pages/Channels/Index.vue';
+import Queue from './pages/Queue/Index.vue';
 import Media from './pages/Media/Index.vue';
 import Calendar from './pages/Calendar/Index.vue';
 import PostEditorPage from './pages/Posts/Editor.vue';
@@ -57,6 +58,8 @@ const router = createRouter({
         { path: '/workspaces', name: 'workspaces', component: Workspaces, meta: { requiresAuth: true, navSection: 'workspaces' } },
         { path: '/workspaces/create', name: 'workspace-create', component: CreateWorkspace, meta: { requiresAuth: true, navSection: 'workspaces' } },
         { path: '/channels', name: 'channels', component: Channels, meta: { requiresAuth: true } },
+        // Each channel's upcoming slots and what holds them — see pages/Queue/Index.vue.
+        { path: '/queue', name: 'queue', component: Queue, meta: { requiresAuth: true } },
         // Task 29: the media library page — also reachable as the
         // picker's "manage everything" companion via the sidebar link.
         { path: '/media', name: 'media', component: Media, meta: { requiresAuth: true } },

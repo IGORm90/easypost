@@ -37,6 +37,7 @@ class PostErrorResource extends JsonResource
             'publish_date' => $this->publish_date,
             'error' => $this->error,
             'notified_at' => $this->notified_at,
+            'error_dismissed_at' => $this->error_dismissed_at,
             'channels' => $posts
                 ->filter(fn (Post $post): bool => $post->state === PostState::ERROR)
                 ->unique('integration_id')

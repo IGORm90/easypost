@@ -18,6 +18,7 @@ import CommentThread from '../posts/CommentThread.vue';
 import { mergeCapabilities } from './mergeCapabilities';
 import { useIntegrationsStore, type ProviderCapabilities, type ProviderPostSettingField } from '../../stores/integrations';
 import { useAuthStore } from '../../stores/auth';
+import { useNoticeStore } from '../../stores/notice';
 import { api } from '../../api/client';
 import type { CalendarTag } from '../../stores/posts';
 import { SIGNATURE_SEPARATOR, useEditorSession, type SaveOutcome } from '../../composables/useEditorSession';
@@ -58,9 +59,10 @@ const props = defineProps<{ groupId: string | null }>();
  */
 const emit = defineEmits<{ close: []; saved: []; dirty: [boolean] }>();
 
-const { t } = useI18n();
+const { t, locale } = useI18n();
 const integrations = useIntegrationsStore();
 const auth = useAuthStore();
+const notice = useNoticeStore();
 
 // Same source CalendarGrid.vue renders in — see zonedDateTime.ts for why
 // the publication card must convert against this and never the OS zone.
@@ -365,8 +367,42 @@ const scheduleNotice = computed(() => (locked.value ? t('editor.lockedRetry') : 
 /** `saved` is the only outcome that ends the session; every other one is already on screen via the session's state. */
 function onOutcome(outcome: SaveOutcome): void {
     if (outcome === 'saved') {
+        announceQueuedSlot();
         emit('saved');
     }
+}
+
+/**
+ * «В очередь»: the nearest slot the card showed before saving. The server
+ * picks the real one on save, so this is only ever compared, never sent.
+ */
+const queueHint = ref<string | null>(null);
+
+/**
+ * After a queue save, says when the post really goes out — the editor is
+ * about to close, so it goes through the app-wide notice. If the slot the
+ * user was shown was taken in the meantime (someone else queued first), it
+ * says that instead of quietly showing a different time as if nothing
+ * happened.
+ */
+function announceQueuedSlot(): void {
+    const saved = session.lastSaved.value;
+    if (!saved?.queuedSlot) {
+        return;
+    }
+
+    const format = new Intl.DateTimeFormat(locale.value, {
+        weekday: 'short',
+        day: 'numeric',
+        month: 'short',
+        hour: '2-digit',
+        minute: '2-digit',
+        timeZone: timezone.value,
+    });
+    const when = format.format(new Date(saved.queuedSlot));
+    const wasShown = queueHint.value !== null && new Date(queueHint.value).getTime() !== new Date(saved.queuedSlot).getTime();
+
+    notice.show(wasShown ? t('editor.queue.shifted', { slot: format.format(new Date(queueHint.value as string)), when }) : t('editor.queue.queued', { when }));
 }
 
 async function requestSave(type: SaveType): Promise<void> {
@@ -609,6 +645,8 @@ const previewSegmentsForActive = computed(() =>
                         @save-draft="requestSave('draft')"
                         @save-schedule="requestSave('schedule')"
                         @save-now="requestSave('now')"
+                        @save-queue="requestSave('queue')"
+                        @update:queue-hint="queueHint = $event"
                     />
                 </div>
 

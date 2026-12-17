@@ -98,3 +98,32 @@ it('requires from and to', function () {
 
     $this->getJson('/api/posts/errors')->assertStatus(422);
 });
+
+it('exposes error_dismissed_at so the banner can tell read failures from unread ones', function () {
+    $org = Organization::factory()->create();
+    actingAsMember($org);
+
+    $unread = PostGroup::factory()->for($org)->create([
+        'state' => PostState::ERROR,
+        'publish_date' => now()->subHour(),
+    ]);
+    $read = PostGroup::factory()->for($org)->create([
+        'state' => PostState::ERROR,
+        'publish_date' => now()->subHours(2),
+        'error_dismissed_at' => now()->subMinute(),
+    ]);
+
+    $response = $this->getJson('/api/posts/errors?'.http_build_query([
+        'from' => now()->subWeek()->toIso8601String(),
+        'to' => now()->addWeek()->toIso8601String(),
+    ]));
+
+    $response->assertOk();
+    $byId = collect((array) $response->json())->keyBy('id');
+
+    // The list stays an honest list of every failure — dismissed ones included —
+    // because the "Show" link reads it too; hiding is the banner's decision.
+    expect($byId)->toHaveCount(2)
+        ->and($byId[$unread->id]['error_dismissed_at'])->toBeNull()
+        ->and($byId[$read->id]['error_dismissed_at'])->not->toBeNull();
+});

@@ -57,7 +57,7 @@ it('offers "now" or "at a time" as one choice, scheduling first — a draft is n
     const wrapper = mountCard();
     const options = wrapper.get('[data-test="publish-mode"]').findAll('button');
 
-    expect(options.map((option) => option.text())).toEqual([en.editor.publish.modeNow, en.editor.publish.modeSchedule]);
+    expect(options.map((option) => option.text())).toEqual([en.editor.publish.modeNow, en.editor.publish.modeSchedule, en.editor.publish.modeQueue]);
     expect(mode(wrapper, en.editor.publish.modeSchedule).attributes('aria-pressed')).toBe('true');
 });
 
@@ -138,4 +138,102 @@ it('says how many channels the post goes to', () => {
     const wrapper = mountCard({ integrations: [integration('int-1', 'First'), integration('int-2', 'Second')] });
 
     expect(wrapper.get('[data-test="publish-summary"]').text()).toBe(en.editor.publish.channelCount.replace('{count}', '2'));
+});
+
+/*
+ * «В очередь»: the client does not pick the time. The card only shows the
+ * nearest slot as a hint (the server picks the real one on save) and sends
+ * `save-queue`.
+ */
+describe('queue mode', () => {
+    const bothIds = { integrations: [integration('int-1', 'First'), integration('int-2', 'Second')] };
+
+    it('asks for the nearest slot across every selected channel and shows it, with no date field', async () => {
+        get.mockResolvedValueOnce({ data: { publish_date: '2026-08-20T09:00:00.000Z', publish_dates: ['2026-08-20T09:00:00.000Z'] } });
+        const wrapper = mountCard(bothIds);
+
+        await mode(wrapper, en.editor.publish.modeQueue).trigger('click');
+        await flushPromises();
+
+        expect(get).toHaveBeenCalledWith('/posts/find-slot', { params: { integration_id: ['int-1', 'int-2'], count: 1 } });
+        expect(wrapper.find('#publish-date').exists()).toBe(false);
+        // 09:00 UTC is 12:00 in Moscow.
+        expect(wrapper.get('[data-test="queue-hint"]').text()).toContain('12:00');
+        expect(wrapper.emitted('update:queueHint')?.at(-1)).toEqual(['2026-08-20T09:00:00.000Z']);
+    });
+
+    it('saves into the queue from the primary button', async () => {
+        get.mockResolvedValueOnce({ data: { publish_date: '2026-08-20T09:00:00.000Z' } });
+        const wrapper = mountCard();
+
+        await mode(wrapper, en.editor.publish.modeQueue).trigger('click');
+        await flushPromises();
+
+        expect(primary(wrapper).text()).toBe(en.editor.publish.queueNow);
+        await primary(wrapper).trigger('click');
+
+        expect(wrapper.emitted('save-queue')).toHaveLength(1);
+        expect(wrapper.emitted('save-schedule')).toBeUndefined();
+    });
+
+    it('says there are no slots, and will not queue, when the server finds none', async () => {
+        get.mockRejectedValueOnce({ isAxiosError: true, response: { status: 422 } });
+        const wrapper = mountCard();
+
+        await mode(wrapper, en.editor.publish.modeQueue).trigger('click');
+        await flushPromises();
+
+        expect(wrapper.text()).toContain(en.editor.publish.noSlots);
+        expect(primary(wrapper).attributes('disabled')).toBeDefined();
+        expect(wrapper.emitted('update:queueHint')?.at(-1)).toEqual([null]);
+    });
+
+    it('still saves a draft from queue mode', async () => {
+        get.mockResolvedValueOnce({ data: { publish_date: '2026-08-20T09:00:00.000Z' } });
+        const wrapper = mountCard();
+
+        await mode(wrapper, en.editor.publish.modeQueue).trigger('click');
+        await wrapper.get('[data-test="save-draft"]').trigger('click');
+
+        expect(wrapper.emitted('save-draft')).toHaveLength(1);
+    });
+});
+
+/*
+ * Quick times: the three most common times of day across the selected
+ * channels' slots, in the profile timezone; 11:00 / 15:00 / 19:00 when no
+ * channel has slots to learn from.
+ */
+describe('quick times', () => {
+    const presets = (wrapper: ReturnType<typeof mountCard>) => wrapper.findAll('[data-test="time-preset"]').map((button) => button.text());
+
+    it('falls back to 11:00 / 15:00 / 19:00 when the channels have no slots', () => {
+        expect(presets(mountCard())).toEqual(['11:00', '15:00', '19:00']);
+    });
+
+    it('offers the most frequent slot times of the selected channels instead', () => {
+        // Minutes from Monday 00:00 UTC; Moscow is UTC+3, so 06:00 UTC is 09:00 and 15:30 UTC is 18:30.
+        const day = 24 * 60;
+        const slots = [6 * 60, day + 6 * 60, 2 * day + 6 * 60, 15 * 60 + 30, day + 15 * 60 + 30, 9 * 60];
+        const wrapper = mountCard({ integrations: [{ ...integration('int-1', 'First'), time_slots: slots }] });
+
+        expect(presets(wrapper)).toEqual(['09:00', '12:00', '18:30']);
+    });
+
+    it('puts the time on the day already chosen, keeping the date', async () => {
+        const wrapper = mountCard({ modelValue: '2026-08-20T09:00:00.000Z' }); // Aug 20, 12:00 Moscow
+
+        await wrapper.findAll('[data-test="time-preset"]')[2].trigger('click'); // 19:00
+
+        expect(wrapper.emitted('update:modelValue')?.at(-1)).toEqual(['2026-08-20T16:00:00.000Z']);
+    });
+
+    it('is not shown in queue mode, where the server chooses the time', async () => {
+        get.mockResolvedValueOnce({ data: { publish_date: '2026-08-20T09:00:00.000Z' } });
+        const wrapper = mountCard();
+
+        await mode(wrapper, en.editor.publish.modeQueue).trigger('click');
+
+        expect(wrapper.find('[data-test="time-preset"]').exists()).toBe(false);
+    });
 });

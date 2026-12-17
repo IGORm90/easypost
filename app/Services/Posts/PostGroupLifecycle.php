@@ -734,6 +734,11 @@ class PostGroupLifecycle
         if ($resultingState !== PostState::DRAFT) {
             $group->queue_version = $group->queue_version + 1;
             $group->notified_at = null;
+            // The banner dismissal belongs to ONE failure. Re-entering the
+            // pipeline starts a new generation, so if this attempt fails too
+            // that failure must arrive unread — never pre-hidden by a stamp
+            // left over from the previous one.
+            $group->error_dismissed_at = null;
         }
     }
 

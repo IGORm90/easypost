@@ -24,7 +24,7 @@ export interface SignatureDto {
     is_default: boolean;
 }
 
-export type SaveType = 'draft' | 'schedule' | 'now';
+export type SaveType = 'draft' | 'schedule' | 'now' | 'queue';
 
 /** The units a repeating post can be spaced by — `App\Enums\RepeatUnit`, 1:1. */
 export type RepeatUnit = 'DAY' | 'WEEK' | 'MONTH';

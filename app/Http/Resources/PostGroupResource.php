@@ -34,6 +34,10 @@ class PostGroupResource extends JsonResource
             'id' => $this->id,
             'state' => $this->state,
             'publish_date' => $this->publish_date,
+            // Only on the response to a `type=queue` save: the slot the server
+            // chose, before jitter. Lets the editor tell "your slot" from
+            // "the slot was taken, the post went to the next one".
+            'queued_slot' => $this->when($this->resource->getAttribute('queued_slot') !== null, fn () => $this->resource->getAttribute('queued_slot')),
             'error' => $this->error,
             'share_token' => $this->share_token,
             // Block 4: named exactly as the request names them, because

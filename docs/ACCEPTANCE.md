@@ -233,6 +233,15 @@ stack trace), and retry actually re-attempts the send —
 `POST /api/posts/{group}/retry` re-sends only the channels that failed, not
 ones that already succeeded in a partially-failed group.
 
+Closing the banner is remembered, for the whole organization: click "×", reload
+the calendar (and open it as another member) and it stays gone. The "Failed to
+publish" tile and the red cards in the grid are unaffected — closing hides only
+the banner, never the failure. A failure that appears afterwards (or one you
+retried and that failed again) is new and brings the banner back. Backed by
+`POST /api/posts/errors/dismiss` and `post_groups.error_dismissed_at`
+(`DismissPostErrorsTest`, `PublishErrorBanner.spec.ts`); the real browser flow
+above is not covered by the gates.
+
 ### 9. A job firing twice never publishes a post twice
 
 This item explicitly says "verified through Horizon retry", not just unit
@@ -298,6 +307,38 @@ with no content rather than an error.
    `PUBLISHED`, no job lands in `failed_jobs`, no successor is created,
    and the author receives the "a repeating post has stopped repeating"
    mail in Mailpit.
+
+### 10b. «В очередь» takes the nearest free slot, and says so when it was not the one shown
+
+The automated gates prove the slot choice (`SlotFinderServiceTest`,
+`QueueSchedulingTest`, and `QueueSlotRaceTest` for two parallel saves) and
+the editor's wiring under a mocked `api`. They do not open the screen, so the
+card, the toast and the hand-off to the calendar are checked by hand.
+
+1. Give a channel two or three weekly slots (channel settings → schedule).
+   In the editor pick that channel, choose **In queue**. The card shows
+   "Nearest slot: …" in your profile timezone, with no date field.
+2. Press **Add to queue**. The editor closes and a toast names the real time
+   the post took. In the calendar the post sits within a couple of minutes of
+   the slot (publication jitter), not on some unrelated time.
+3. Queue a second post for the same channel. It takes the **following** slot,
+   not the same one.
+4. Open the editor twice (two tabs), queue in both with the same channel
+   before saving either, then save the first and then the second. The second
+   toast reads "Slot … was taken — the post is queued for …".
+5. Pick a channel with no slots at all. **In queue** shows the "no free slots"
+   line and the button is disabled. Under **At a time**, the quick-time chips
+   offer 11:00 / 15:00 / 19:00; on a channel with slots they offer that
+   channel's most common times instead.
+6. Open **Queue** in the sidebar (`/queue`). Each channel lists its slots for
+   the next two weeks (switch to 1 or 4); a slot holding a post shows its
+   text and state and opens that post, a free one says "Free". Times are in
+   your profile timezone. After step 2 the post you queued sits on the slot
+   the toast named. A channel with no slots says so and links to Channels.
+7. As an admin, press **Edit schedule** on a channel, add a slot for a
+   weekday, change another time, remove one, and save. The list reloads with
+   the new slots, and the same schedule shows in the channel's settings. As a
+   plain `USER` member the button is not there at all.
 
 ### 11. Interface is checked in both themes
 

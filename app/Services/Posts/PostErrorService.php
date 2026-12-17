@@ -36,4 +36,28 @@ class PostErrorService
             ->orderByDesc('publish_date')
             ->get();
     }
+
+    /**
+     * Marks the given failed groups as read (the banner's "×"), for the whole
+     * organization. Only groups of the current organization that are still in
+     * `ERROR` and not already dismissed are touched — anything else (another
+     * tenant's id, an unknown id, a group someone retried a moment ago) is
+     * skipped without a word, so a double click or a race with "Retry" is never
+     * an error. Already-dismissed groups keep their original timestamp.
+     *
+     * The `state = ERROR` predicate is also what makes this safe against a
+     * concurrent retry: `PostGroupLifecycle` clears the stamp when a group
+     * leaves `ERROR`, and this update re-checks the state at write time, so it
+     * can never stamp a group that has already been re-queued.
+     *
+     * @param  list<string>  $ids
+     */
+    public function dismiss(array $ids): void
+    {
+        PostGroup::query()
+            ->whereIn('id', $ids)
+            ->where('state', PostState::ERROR->value)
+            ->whereNull('error_dismissed_at')
+            ->update(['error_dismissed_at' => now()]);
+    }
 }

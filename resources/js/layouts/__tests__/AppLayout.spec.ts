@@ -46,7 +46,7 @@ function mountLayout({ superadmin = false } = {}) {
 }
 
 /** Every destination the sidebar offers must be reachable on a phone too. */
-const DESTINATIONS = ['post-create', 'home', 'channels', 'media', 'workspaces', 'settings-profile', 'settings-team', 'settings-sets', 'settings-signatures'];
+const DESTINATIONS = ['post-create', 'home', 'channels', 'queue', 'media', 'workspaces', 'settings-profile', 'settings-team', 'settings-sets', 'settings-signatures'];
 
 function routeNames(wrapper: ReturnType<typeof mountLayout>, selector: string): string[] {
     // `a[data-route]`: only the SPA's own destinations. The monitoring links

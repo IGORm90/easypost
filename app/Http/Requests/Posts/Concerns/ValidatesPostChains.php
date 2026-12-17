@@ -72,8 +72,11 @@ trait ValidatesPostChains
     protected function chainRules(): array
     {
         return [
-            'type' => ['required', Rule::in(['schedule', 'draft', 'now'])],
-            'publish_date' => ['nullable', 'date'],
+            'type' => ['required', Rule::in(['schedule', 'draft', 'now', 'queue'])],
+            // `queue` is «В очередь»: the server picks the time when it saves
+            // (PostGroupService::claimQueueSlot()), so a client-sent date would
+            // only be a second, conflicting answer to the same question.
+            'publish_date' => ['nullable', 'date', 'prohibited_if:type,queue'],
             // Block 4. The recurrence rule rides on the same body as the
             // post: `repeat_unit` alone answers "does this repeat?", and
             // the other two are meaningless without it, hence

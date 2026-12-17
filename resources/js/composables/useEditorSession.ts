@@ -15,6 +15,12 @@ import type { ChannelDraft, PostGroupApi, PostSegment, RepeatRule, SaveType, Sig
  * - `failed`           anything else (network, 5xx); `networkError` is set.
  * - `nothing-to-save`  no channel selected, or `confirm()` with nothing pending.
  */
+/** The part of the save response this session reads. */
+interface SavedGroupApi {
+    publish_date?: string | null;
+    queued_slot?: string | null;
+}
+
 export type SaveOutcome = 'saved' | 'needs-confirm' | 'locked' | 'invalid' | 'failed' | 'nothing-to-save';
 
 export const SIGNATURE_SEPARATOR = '\n\n';
@@ -104,6 +110,14 @@ export function useEditorSession(options: { groupId: () => string | null; signat
      * the text, and therefore this flag, unchanged.
      */
     const loadedFromServer = ref(false);
+
+    /**
+     * What the server answered to the last successful save: the stored time,
+     * and — for a `queue` save — the slot it picked, before jitter. The editor
+     * uses `queuedSlot` to say whether the post landed on the slot the user
+     * was shown or on a later one.
+     */
+    const lastSaved = ref<{ publishDate: string | null; queuedSlot: string | null } | null>(null);
 
     /** Whether the header should say "edit": keyed off the verb the next save will use, not the prop. */
     const isEditing = computed(() => effectiveGroupId.value !== null);
@@ -348,7 +362,8 @@ export function useEditorSession(options: { groupId: () => string | null; signat
     function buildPayload(type: SaveType): Record<string, unknown> {
         return {
             type,
-            publish_date: type === 'now' ? null : publishDate.value,
+            // `queue`: the server picks the time, and refuses a client-sent one.
+            publish_date: type === 'now' || type === 'queue' ? null : publishDate.value,
             // Sent on every save, nulls included: PUT is a full replace, so
             // omitting them would read as "leave the rule alone" — and
             // clearing the unit is exactly how a user stops a series.
@@ -400,11 +415,11 @@ export function useEditorSession(options: { groupId: () => string | null; signat
         const payload = buildPayload(type);
 
         try {
-            if (effectiveGroupId.value) {
-                await api.put(`/posts/${effectiveGroupId.value}`, payload);
-            } else {
-                await api.post('/posts', payload);
-            }
+            const { data } = effectiveGroupId.value
+                ? await api.put<SavedGroupApi>(`/posts/${effectiveGroupId.value}`, payload)
+                : await api.post<SavedGroupApi>('/posts', payload);
+
+            lastSaved.value = { publishDate: data?.publish_date ?? null, queuedSlot: data?.queued_slot ?? null };
 
             return 'saved';
         } catch (error) {
@@ -481,6 +496,7 @@ export function useEditorSession(options: { groupId: () => string | null; signat
         repeat,
         shareToken,
         loadedFromServer,
+        lastSaved,
         pendingSaveType: computed(() => pendingSaveType.value),
         locked: computed(() => groupLocked.value),
         isEditing,

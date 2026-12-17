@@ -12,6 +12,7 @@ use App\Http\Resources\PostGroupListResource;
 use App\Http\Resources\PostGroupResource;
 use App\Models\PostGroup;
 use App\Services\Posts\CalendarService;
+use App\Services\Posts\Exceptions\NoFreeSlotException;
 use App\Services\Posts\PostGroupService;
 use App\Services\Posts\ShareService;
 use App\Services\Posts\SlotFinderService;
@@ -52,10 +53,14 @@ class PostController extends Controller
      */
     public function findSlot(FindSlotRequest $request): JsonResponse
     {
-        $publishDates = $this->slotFinder->findNextFreeSlots(
-            $request->string('integration_id')->toString(),
-            $request->integer('count', 1),
-        );
+        try {
+            $publishDates = $this->slotFinder->findNextFreeSlots(
+                $request->integrationIds(),
+                $request->integer('count', 1),
+            );
+        } catch (NoFreeSlotException $e) {
+            throw $e->asValidationError('integration_id');
+        }
 
         // `publish_date` stays the first slot, so callers written before
         // `publish_dates` existed keep working unchanged.

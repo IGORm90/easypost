@@ -6,8 +6,10 @@ use App\Models\IntegrationTimeSlot;
 use App\Models\Organization;
 use App\Models\Post;
 use App\Models\PostGroup;
+use App\Services\Posts\Exceptions\NoFreeSlotException;
 use App\Services\Posts\SlotFinderService;
 use App\Support\OrganizationContext;
+use Illuminate\Auth\Access\AuthorizationException;
 use Illuminate\Support\Carbon;
 
 /*
@@ -54,7 +56,7 @@ it('returns the next free slot skipping occupied ones', function () {
         'state' => PostState::QUEUE,
     ]);
 
-    $slot = app(SlotFinderService::class)->findNextFreeSlot($integration->id);
+    $slot = app(SlotFinderService::class)->findNextFreeSlots([$integration->id], 1)[0];
 
     expect($slot->eq(Carbon::parse('2026-08-10 14:00:00', 'UTC')))->toBeTrue();
 });
@@ -82,23 +84,9 @@ it('treats a SCHEDULED group as occupying its slot, not only QUEUE', function ()
         'state' => PostState::SCHEDULED,
     ]);
 
-    $slot = app(SlotFinderService::class)->findNextFreeSlot($integration->id);
+    $slot = app(SlotFinderService::class)->findNextFreeSlots([$integration->id], 1)[0];
 
     expect($slot->eq(Carbon::parse('2026-08-10 14:00:00', 'UTC')))->toBeTrue();
-});
-
-it('falls back to now plus one hour when no slots are configured', function () {
-    $org = Organization::factory()->create();
-    OrganizationContext::set($org);
-
-    Carbon::setTestNow(Carbon::parse('2026-08-10 08:03:00', 'UTC'));
-
-    $integration = Integration::factory()->for($org)->create();
-
-    $slot = app(SlotFinderService::class)->findNextFreeSlot($integration->id);
-
-    // now()+1h = 09:03, rounded up to the next 5-minute mark = 09:05.
-    expect($slot->eq(Carbon::parse('2026-08-10 09:05:00', 'UTC')))->toBeTrue();
 });
 
 /*
@@ -126,7 +114,7 @@ it('lists the next free slots in order, skipping occupied ones and rolling into 
         'state' => PostState::SCHEDULED,
     ]);
 
-    $slots = app(SlotFinderService::class)->findNextFreeSlots($integration->id, 3);
+    $slots = app(SlotFinderService::class)->findNextFreeSlots([$integration->id], 3);
 
     expect(array_map(fn (Carbon $slot) => $slot->utc()->toIso8601String(), $slots))->toBe([
         '2026-08-10T14:00:00+00:00',
@@ -135,15 +123,208 @@ it('lists the next free slots in order, skipping occupied ones and rolling into 
     ]);
 });
 
-it('lists only the fallback instant when no slots are configured, however many were asked for', function () {
+/*
+ * PostGroupService::applyJitter() stores a scheduled post at slot ±
+ * `publishing.jitter_seconds`, so the row a slot's occupant leaves behind
+ * is never at the slot's exact instant. An exact-equality "occupied" check
+ * saw that slot as free again, and two posts put "in the queue" in a row
+ * landed on the same slot.
+ */
+it('treats a slot as occupied by a post jittered to either side of it', function (int $offsetSeconds) {
+    config(['publishing.jitter_seconds' => 120]);
+
     $org = Organization::factory()->create();
     OrganizationContext::set($org);
-    Carbon::setTestNow(Carbon::parse('2026-08-10 08:02:00', 'UTC'));
+    Carbon::setTestNow(Carbon::parse('2026-08-10 08:00:00', 'UTC'));
 
     $integration = Integration::factory()->for($org)->create();
+    IntegrationTimeSlot::factory()->for($integration)->create(['minutes_from_week_start' => 10 * 60]);
+    IntegrationTimeSlot::factory()->for($integration)->create(['minutes_from_week_start' => 14 * 60]);
 
-    $slots = app(SlotFinderService::class)->findNextFreeSlots($integration->id, 4);
+    $group = PostGroup::factory()->for($org)->create([
+        'state' => PostState::SCHEDULED,
+        'publish_date' => Carbon::parse('2026-08-10 10:00:00', 'UTC')->addSeconds($offsetSeconds),
+    ]);
+    Post::factory()->for($group, 'group')->create([
+        'organization_id' => $org->id,
+        'integration_id' => $integration->id,
+        'state' => PostState::SCHEDULED,
+    ]);
 
-    expect($slots)->toHaveCount(1);
-    expect($slots[0]->eq(Carbon::parse('2026-08-10 09:05:00', 'UTC')))->toBeTrue();
+    $slot = app(SlotFinderService::class)->findNextFreeSlots([$integration->id], 1)[0];
+
+    expect($slot->eq(Carbon::parse('2026-08-10 14:00:00', 'UTC')))->toBeTrue();
+})->with([-120, -37, 97, 120]);
+
+it('does not treat a post just outside the jitter window as occupying the slot', function () {
+    config(['publishing.jitter_seconds' => 120]);
+
+    $org = Organization::factory()->create();
+    OrganizationContext::set($org);
+    Carbon::setTestNow(Carbon::parse('2026-08-10 08:00:00', 'UTC'));
+
+    $integration = Integration::factory()->for($org)->create();
+    IntegrationTimeSlot::factory()->for($integration)->create(['minutes_from_week_start' => 10 * 60]);
+
+    $group = PostGroup::factory()->for($org)->create([
+        'state' => PostState::SCHEDULED,
+        'publish_date' => Carbon::parse('2026-08-10 10:02:01', 'UTC'),
+    ]);
+    Post::factory()->for($group, 'group')->create([
+        'organization_id' => $org->id,
+        'integration_id' => $integration->id,
+        'state' => PostState::SCHEDULED,
+    ]);
+
+    $slot = app(SlotFinderService::class)->findNextFreeSlots([$integration->id], 1)[0];
+
+    expect($slot->eq(Carbon::parse('2026-08-10 10:00:00', 'UTC')))->toBeTrue();
 });
+
+/*
+ * «В очередь»: one publish instant for a whole post, so the candidates come
+ * from every selected channel's slots and a candidate only counts when it is
+ * free on ALL of them.
+ */
+function occupyChannelAt(Organization $org, Integration $integration, string $at, PostState $state = PostState::SCHEDULED): PostGroup
+{
+    $group = PostGroup::factory()->for($org)->create([
+        'state' => $state,
+        'publish_date' => Carbon::parse($at, 'UTC'),
+    ]);
+    Post::factory()->for($group, 'group')->create([
+        'organization_id' => $org->id,
+        'integration_id' => $integration->id,
+        'state' => $state,
+    ]);
+
+    return $group;
+}
+
+function slotAt(Integration $integration, int $hour): void
+{
+    IntegrationTimeSlot::factory()->for($integration)->create(['minutes_from_week_start' => $hour * 60]);
+}
+
+/**
+ * @param  list<Carbon>  $slots
+ * @return list<string>
+ */
+function slotIsos(array $slots): array
+{
+    return array_map(fn (Carbon $slot) => $slot->utc()->toIso8601String(), $slots);
+}
+
+it('draws candidates from the union of every selected channel\'s slots', function () {
+    $org = Organization::factory()->create();
+    OrganizationContext::set($org);
+    Carbon::setTestNow(Carbon::parse('2026-08-10 08:00:00', 'UTC'));
+
+    $a = Integration::factory()->for($org)->create();
+    $b = Integration::factory()->for($org)->create();
+    slotAt($a, 10);
+    slotAt($b, 12);
+
+    $slots = app(SlotFinderService::class)->findNextFreeSlots([$a->id, $b->id], 2);
+
+    expect(slotIsos($slots))->toBe(['2026-08-10T10:00:00+00:00', '2026-08-10T12:00:00+00:00']);
+});
+
+it('skips a candidate that is occupied on any one of the selected channels', function () {
+    $org = Organization::factory()->create();
+    OrganizationContext::set($org);
+    Carbon::setTestNow(Carbon::parse('2026-08-10 08:00:00', 'UTC'));
+
+    $a = Integration::factory()->for($org)->create();
+    $b = Integration::factory()->for($org)->create();
+    slotAt($a, 10);
+    slotAt($b, 12);
+    // Monday 10:00 is A's slot but B is busy then; Monday 12:00 is B's slot
+    // but A is busy then. Each knocks the instant out for the whole post.
+    occupyChannelAt($org, $b, '2026-08-10 10:00:00');
+    occupyChannelAt($org, $a, '2026-08-10 12:00:00');
+
+    $slots = app(SlotFinderService::class)->findNextFreeSlots([$a->id, $b->id], 1);
+
+    expect(slotIsos($slots))->toBe(['2026-08-17T10:00:00+00:00']);
+});
+
+it('does not let a channel with no slots of its own produce candidates, but still checks it for occupancy', function () {
+    $org = Organization::factory()->create();
+    OrganizationContext::set($org);
+    Carbon::setTestNow(Carbon::parse('2026-08-10 08:00:00', 'UTC'));
+
+    $withSlots = Integration::factory()->for($org)->create();
+    $without = Integration::factory()->for($org)->create();
+    slotAt($withSlots, 10);
+    slotAt($withSlots, 14);
+    occupyChannelAt($org, $without, '2026-08-10 10:00:00');
+
+    $slots = app(SlotFinderService::class)->findNextFreeSlots([$withSlots->id, $without->id], 1);
+
+    expect(slotIsos($slots))->toBe(['2026-08-10T14:00:00+00:00']);
+});
+
+it('does not count the excluded group as occupying a slot', function () {
+    $org = Organization::factory()->create();
+    OrganizationContext::set($org);
+    Carbon::setTestNow(Carbon::parse('2026-08-10 08:00:00', 'UTC'));
+
+    $integration = Integration::factory()->for($org)->create();
+    slotAt($integration, 10);
+    slotAt($integration, 14);
+    $own = occupyChannelAt($org, $integration, '2026-08-10 10:00:00');
+
+    $slots = app(SlotFinderService::class)->findNextFreeSlots([$integration->id], 1, $own->id);
+
+    expect(slotIsos($slots))->toBe(['2026-08-10T10:00:00+00:00']);
+});
+
+it('leaves out a slot too close to now to survive its own jitter', function () {
+    config(['publishing.jitter_seconds' => 120]);
+    $org = Organization::factory()->create();
+    OrganizationContext::set($org);
+    // 10:00 is 60s away: jittered −120s it would already be in the past.
+    Carbon::setTestNow(Carbon::parse('2026-08-10 09:59:00', 'UTC'));
+
+    $integration = Integration::factory()->for($org)->create();
+    slotAt($integration, 10);
+    slotAt($integration, 14);
+
+    $slots = app(SlotFinderService::class)->findNextFreeSlots([$integration->id], 1);
+
+    expect(slotIsos($slots))->toBe(['2026-08-10T14:00:00+00:00']);
+});
+
+it('refuses when no selected channel has any slot', function () {
+    $org = Organization::factory()->create();
+    OrganizationContext::set($org);
+    $integration = Integration::factory()->for($org)->create();
+
+    app(SlotFinderService::class)->findNextFreeSlots([$integration->id], 1);
+})->throws(NoFreeSlotException::class);
+
+it('refuses when every slot in the next 60 days is taken', function () {
+    config(['publishing.jitter_seconds' => 120]);
+    $org = Organization::factory()->create();
+    OrganizationContext::set($org);
+    Carbon::setTestNow(Carbon::parse('2026-08-10 08:00:00', 'UTC'));
+
+    $integration = Integration::factory()->for($org)->create();
+    slotAt($integration, 10);
+    // Mondays 10:00 from 2026-08-10 up to the 60-day edge (2026-10-09 08:00).
+    foreach (['08-10', '08-17', '08-24', '08-31', '09-07', '09-14', '09-21', '09-28', '10-05'] as $day) {
+        occupyChannelAt($org, $integration, "2026-{$day} 10:00:00");
+    }
+
+    // 2026-10-12 would be free, but it lies beyond the 60-day horizon.
+    app(SlotFinderService::class)->findNextFreeSlots([$integration->id], 1);
+})->throws(NoFreeSlotException::class);
+
+it('answers 403-style refusal for a channel of another organization', function () {
+    $org = Organization::factory()->create();
+    OrganizationContext::set($org);
+    $foreign = Integration::factory()->for(Organization::factory()->create())->create();
+
+    app(SlotFinderService::class)->findNextFreeSlots([$foreign->id], 1);
+})->throws(AuthorizationException::class);

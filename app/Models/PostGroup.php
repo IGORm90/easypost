@@ -40,6 +40,7 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
  * @property string|null $created_by
  * @property string|null $error
  * @property CarbonInterface|null $notified_at
+ * @property CarbonInterface|null $error_dismissed_at
  * @property string|null $share_token
  * @property RepeatUnit|null $repeat_unit
  * @property int|null $repeat_interval
@@ -61,6 +62,7 @@ class PostGroup extends Model
         'created_by',
         'error',
         'notified_at',
+        'error_dismissed_at',
         'share_token',
         'queue_version',
         'last_dispatched_at',
@@ -82,6 +84,7 @@ class PostGroup extends Model
             'publish_date' => 'datetime',
             'queue_version' => 'integer',
             'notified_at' => 'datetime',
+            'error_dismissed_at' => 'datetime',
             'last_dispatched_at' => 'datetime',
             'dispatch_attempts' => 'integer',
             'repeat_unit' => RepeatUnit::class,

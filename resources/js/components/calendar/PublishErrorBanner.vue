@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ref, watch } from 'vue';
+import { computed, ref, watch } from 'vue';
 import { useI18n } from 'vue-i18n';
 import { isAxiosError } from 'axios';
 import Button from '../ui/Button.vue';
@@ -35,6 +35,8 @@ interface FailedGroup {
     id: string;
     publish_date: string | null;
     error: string | null;
+    /** Set once someone closed the banner while this failure was on it. */
+    error_dismissed_at: string | null;
     channels: FailedChannel[];
 }
 
@@ -45,15 +47,16 @@ const retrying = ref<string | null>(null);
 const retryError = ref<string | null>(null);
 
 /**
- * Deliberately component-local and deliberately not persisted.
+ * What the banner lists: only failures nobody has marked as read.
  *
- * A failed publication is not a notice the user gets to silence for good:
- * a reload, or coming back to the calendar later, must show it again. So
- * no localStorage and no Pinia store here — closing means "I have seen
- * this, get it off my screen for now", and `load()` does not reset it,
- * because paging the calendar is not a new decision about the banner.
+ * Closing the banner is remembered by the server, for the whole organisation
+ * (`error_dismissed_at`, written by `POST /posts/errors/dismiss`), so it stays
+ * closed across reloads and devices. The list endpoint deliberately still
+ * returns every failure — the "Show" link on the calendar reads it too — and
+ * hiding the read ones is this component's job alone. A failure that arrives
+ * later carries no stamp, so it brings the banner back by itself.
  */
-const dismissed = ref(false);
+const unread = computed(() => failures.value.filter((failure) => !failure.error_dismissed_at));
 
 async function load(): Promise<void> {
     if (!props.range) {
@@ -95,25 +98,49 @@ async function retry(groupId: string): Promise<void> {
     }
 }
 
+/**
+ * The "×". Sends the ids of the failures that are on screen right now rather
+ * than "everything": one that lands between the draw and the click was never
+ * seen and must stay unread.
+ *
+ * Optimistic on purpose: if remembering it on the server fails the banner just
+ * shows again on the next load, which is a far better outcome than a "×" that
+ * visibly does nothing.
+ */
+async function dismiss(): Promise<void> {
+    const ids = unread.value.map((failure) => failure.id);
+    const stamp = new Date().toISOString();
+
+    failures.value = failures.value.map((failure) =>
+        ids.includes(failure.id) ? { ...failure, error_dismissed_at: stamp } : failure,
+    );
+
+    try {
+        await api.post('/posts/errors/dismiss', { ids });
+    } catch {
+        // Deliberately silent, see above.
+    }
+}
+
 watch(() => props.range, load, { immediate: true, deep: true });
 </script>
 
 <template>
     <section
-        v-if="failures.length > 0 && !dismissed"
+        v-if="unread.length > 0"
         role="alert"
         data-test="publish-error-banner"
         class="flex flex-col gap-3 rounded-xl border border-danger-border bg-danger-soft p-3 text-sm text-danger"
     >
         <div class="flex items-start justify-between gap-2">
-            <h2 class="font-semibold">{{ t('calendar.errors.title', { count: failures.length }) }}</h2>
+            <h2 class="font-semibold">{{ t('calendar.errors.title', { count: unread.length }) }}</h2>
 
             <button
                 type="button"
                 class="-m-1 rounded-xl p-1 text-danger hover:text-danger focus:outline-none focus:ring-2 focus:ring-primary"
                 :aria-label="t('ui.close')"
                 data-test="dismiss-publish-errors"
-                @click="dismissed = true"
+                @click="dismiss"
             >
                 <svg class="h-4 w-4" viewBox="0 0 20 20" fill="currentColor" aria-hidden="true">
                     <path
@@ -123,7 +150,7 @@ watch(() => props.range, load, { immediate: true, deep: true });
             </button>
         </div>
 
-        <div v-for="failure in failures" :key="failure.id" class="flex flex-wrap items-start justify-between gap-2">
+        <div v-for="failure in unread" :key="failure.id" class="flex flex-wrap items-start justify-between gap-2">
             <div class="flex flex-col gap-1">
                 <!--
                     The group-level summary MissedPostsService wrote, with

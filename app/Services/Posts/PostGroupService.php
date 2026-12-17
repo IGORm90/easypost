@@ -12,6 +12,7 @@ use App\Models\Post;
 use App\Models\PostGroup;
 use App\Models\Tag;
 use App\Services\Billing\PlanLimitService;
+use App\Services\Posts\Exceptions\NoFreeSlotException;
 use App\Support\OrganizationContext;
 use Carbon\CarbonInterface;
 use Illuminate\Auth\Access\AuthorizationException;
@@ -19,6 +20,7 @@ use Illuminate\Database\Eloquent\Model;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
+use Illuminate\Validation\ValidationException;
 use RuntimeException;
 
 /**
@@ -83,6 +85,7 @@ class PostGroupService
     public function __construct(
         private readonly PostGroupLifecycle $lifecycle,
         private readonly PlanLimitService $planLimits,
+        private readonly SlotFinderService $slotFinder,
     ) {}
 
     /**
@@ -106,10 +109,17 @@ class PostGroupService
     public function create(array $data): PostGroup
     {
         $organization = $this->currentOrganization();
+        $queuedSlot = null;
 
         /** @var Receipt $receipt */
-        $receipt = $this->planLimits->withLimit($organization, PlanLimit::POSTS_PER_MONTH, 1, function () use ($data) {
+        $receipt = $this->planLimits->withLimit($organization, PlanLimit::POSTS_PER_MONTH, 1, function () use ($data, &$queuedSlot) {
             $this->resolveIntegrations($data['posts']);
+
+            // `withLimit()` holds the organization row lock here, which is
+            // what makes "find the free slot" and "insert the post that takes
+            // it" one step: a parallel queue request waits on the lock and
+            // then sees this post, so it gets the following slot.
+            $queuedSlot = $this->claimQueueSlot($data);
 
             // Minted here, before the row exists, because the jitter applied
             // to a scheduled date is seeded from it: see
@@ -133,7 +143,7 @@ class PostGroupService
 
         $this->lifecycle->dispatch($receipt);
 
-        return $receipt->group;
+        return $this->withQueuedSlot($receipt->group, $queuedSlot);
     }
 
     /**
@@ -141,6 +151,20 @@ class PostGroupService
      */
     public function update(PostGroup $group, array $data): PostGroup
     {
+        if (($data['type'] ?? null) === 'queue') {
+            // Same reasoning as create(): the slot search and the write that
+            // takes the slot must happen under one organization lock. Locked
+            // before the group (edit() locks that), the same order create()
+            // uses, so the two can never wait on each other.
+            return DB::transaction(function () use ($group, $data): PostGroup {
+                Organization::query()->whereKey($this->currentOrganization()->id)->lockForUpdate()->first();
+
+                $queuedSlot = $this->claimQueueSlot($data, $group->id);
+
+                return $this->withQueuedSlot($this->update($group, $data), $queuedSlot);
+            });
+        }
+
         $intent = Intent::forType(
             $data['type'],
             $this->resolvePublishDate($data['type'], $data['publish_date'] ?? null, $group->id),
@@ -540,6 +564,62 @@ class PostGroupService
                 throw new AuthorizationException;
             }
         }
+    }
+
+    /**
+     * «В очередь»: turns `type=queue` into the ordinary `type=schedule` it is
+     * from here on, with the publish_date the server picked, and returns that
+     * slot (the instant the schedule offered, before jitter) so the caller can
+     * report it. Any other type is left alone and answers null.
+     *
+     * The slot has to be one the channels can all take (see
+     * SlotFinderService), and for a repeating post it must come before the
+     * series ends — a series whose end date precedes its own first run would
+     * silently publish once and never repeat.
+     *
+     * `$excludeGroupId` is the group being re-saved: its current time must
+     * not count as taken, or saving it again would move it a slot further.
+     *
+     * @param  array<string, mixed>  $data
+     */
+    private function claimQueueSlot(array &$data, ?string $excludeGroupId = null): ?CarbonInterface
+    {
+        if (($data['type'] ?? null) !== 'queue') {
+            return null;
+        }
+
+        $integrationIds = array_map(fn (array $post): string => $post['integration_id'], $data['posts']);
+
+        try {
+            $slot = $this->slotFinder->findNextFreeSlots($integrationIds, 1, $excludeGroupId)[0];
+        } catch (NoFreeSlotException $e) {
+            throw $e->asValidationError('type');
+        }
+
+        if (filled($data['repeat_until'] ?? null) && Carbon::parse($data['repeat_until'])->lessThanOrEqualTo($slot)) {
+            throw ValidationException::withMessages([
+                'repeat_until' => ['The repeat end date must be after the publish date.'],
+            ]);
+        }
+
+        $data['type'] = 'schedule';
+        $data['publish_date'] = $slot->toIso8601String();
+
+        return $slot;
+    }
+
+    /**
+     * Carries the slot a `queue` save landed on out to the response. It is a
+     * non-persisted attribute: the stored publish_date is the slot plus
+     * jitter, so the client cannot tell from it whether "its" slot was taken.
+     */
+    private function withQueuedSlot(PostGroup $group, ?CarbonInterface $slot): PostGroup
+    {
+        if ($slot !== null) {
+            $group->setAttribute('queued_slot', $slot->copy()->utc()->toIso8601String());
+        }
+
+        return $group;
     }
 
     /**

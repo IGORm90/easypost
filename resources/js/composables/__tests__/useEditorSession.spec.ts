@@ -130,6 +130,52 @@ describe('saving a new post', () => {
     });
 });
 
+describe('saving into the queue', () => {
+    it('sends type=queue with no date, and keeps the slot the server answered with', async () => {
+        const { s } = session();
+        await s.open(noPrefetch);
+        s.setChannels(['int-1']);
+        s.publishDate.value = '2026-08-20T09:00:00.000Z'; // left over from the "at a time" tab
+        post.mockResolvedValueOnce({ data: { id: 'group-1', publish_date: '2026-08-20T10:01:12+00:00', queued_slot: '2026-08-20T10:00:00+00:00' } });
+
+        expect(await s.save('queue')).toBe('saved');
+
+        expect(post).toHaveBeenCalledWith('/posts', expect.objectContaining({ type: 'queue', publish_date: null }));
+        expect(s.lastSaved.value).toEqual({ publishDate: '2026-08-20T10:01:12+00:00', queuedSlot: '2026-08-20T10:00:00+00:00' });
+    });
+
+    it('re-queues an existing post with PUT', async () => {
+        const { s } = session('group-b');
+        await s.open(noPrefetch);
+        put.mockResolvedValueOnce({ data: { id: 'group-b', publish_date: '2026-08-20T10:01:12+00:00', queued_slot: '2026-08-20T10:00:00+00:00' } });
+
+        expect(await s.save('queue')).toBe('saved');
+
+        expect(put).toHaveBeenCalledWith('/posts/group-b', expect.objectContaining({ type: 'queue', publish_date: null }));
+    });
+
+    it('has no queued slot to report after any other kind of save', async () => {
+        const { s } = session();
+        await s.open(noPrefetch);
+        s.setChannels(['int-1']);
+        post.mockResolvedValueOnce({ data: { id: 'group-1', publish_date: '2026-08-20T09:00:00+00:00' } });
+
+        await s.save('schedule');
+
+        expect(s.lastSaved.value).toEqual({ publishDate: '2026-08-20T09:00:00+00:00', queuedSlot: null });
+    });
+
+    it('shows the server\'s "no free slots" refusal as a general error', async () => {
+        const { s } = session();
+        await s.open(noPrefetch);
+        s.setChannels(['int-1']);
+        post.mockRejectedValueOnce(axiosError(422, { errors: { type: ['No free slots in the next 60 days'] } }));
+
+        expect(await s.save('queue')).toBe('invalid');
+        expect(s.generalErrors.value).toContain('No free slots in the next 60 days');
+    });
+});
+
 describe('live sync of the shared text', () => {
     it('mirrors the shared text into every channel the user has not edited', async () => {
         const { s } = session();

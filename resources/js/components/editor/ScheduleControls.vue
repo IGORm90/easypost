@@ -1,14 +1,16 @@
 <script setup lang="ts">
-import { computed, ref } from 'vue';
+import { computed, ref, watch } from 'vue';
 import { useI18n } from 'vue-i18n';
 import Button from '../ui/Button.vue';
 import RepeatControl from './RepeatControl.vue';
 import { api } from '../../api/client';
+import { isAxiosError } from 'axios';
 import { utcIsoToZonedInput, zonedInputToUtcIso } from '../../utils/zonedDateTime';
+import { quickTimes } from '../../utils/quickTimes';
 import type { Integration } from '../../stores/integrations';
 import type { RepeatRule } from './types';
 
-type PublishMode = 'now' | 'schedule';
+type PublishMode = 'now' | 'schedule' | 'queue';
 
 /**
  * The composer's "Publication" card (variant A): publish now or at a
@@ -41,15 +43,22 @@ const props = defineProps<{
 const emit = defineEmits<{
     'update:modelValue': [string | null];
     'update:repeat': [RepeatRule];
+    /** «В очередь»: the nearest slot this card shows as a hint (`null` = unknown or none). The editor keeps it to tell, after saving, whether the server's slot is the one the user saw. */
+    'update:queueHint': [string | null];
     'save-draft': [];
     'save-schedule': [];
     'save-now': [];
+    'save-queue': [];
 }>();
 
 const { t, locale } = useI18n();
 
-const MODES: PublishMode[] = ['now', 'schedule'];
-const MODE_LABEL: Record<PublishMode, string> = { now: 'editor.publish.modeNow', schedule: 'editor.publish.modeSchedule' };
+const MODES: PublishMode[] = ['now', 'schedule', 'queue'];
+const MODE_LABEL: Record<PublishMode, string> = {
+    now: 'editor.publish.modeNow',
+    schedule: 'editor.publish.modeSchedule',
+    queue: 'editor.publish.modeQueue',
+};
 
 const mode = ref<PublishMode>('schedule');
 
@@ -81,17 +90,117 @@ const primaryLabel = computed(() => {
         return t('editor.actions.publishNow');
     }
 
+    if (mode.value === 'queue') {
+        return t('editor.publish.queueNow');
+    }
+
     return whenLabel.value ? t('editor.publish.scheduleFor', { when: whenLabel.value }) : t('editor.actions.schedule');
 });
 
-const primaryDisabled = computed(() => props.disabled || (mode.value === 'schedule' && (!props.modelValue || repeatIncomplete.value)));
+const primaryDisabled = computed(
+    () =>
+        props.disabled ||
+        (mode.value === 'schedule' && (!props.modelValue || repeatIncomplete.value)) ||
+        // No slot to take is not something saving could fix; say so up front.
+        (mode.value === 'queue' && (queueUnavailable.value || repeatIncomplete.value)),
+);
 
 function submit(): void {
     if (mode.value === 'now') {
         emit('save-now');
+    } else if (mode.value === 'queue') {
+        emit('save-queue');
     } else {
         emit('save-schedule');
     }
+}
+
+/**
+ * «В очередь»: the nearest slot free on EVERY selected channel, shown as a
+ * hint only. The server picks the real slot when it saves (two people can
+ * queue at once), so this is never sent back — it is kept in `queueHint` so
+ * the editor can tell the user when the post landed somewhere else.
+ */
+const queueLoading = ref(false);
+const queueUnavailable = ref(false);
+const nextSlot = ref<string | null>(null);
+const channelIds = computed(() => props.integrations.map((integration) => integration.id));
+
+async function loadQueueHint(): Promise<void> {
+    if (channelIds.value.length === 0) {
+        return;
+    }
+
+    queueLoading.value = true;
+    queueUnavailable.value = false;
+
+    try {
+        const { data } = await api.get<{ publish_date: string }>('/posts/find-slot', {
+            params: { integration_id: channelIds.value, count: 1 },
+        });
+        nextSlot.value = data.publish_date;
+        emit('update:queueHint', data.publish_date);
+    } catch (error) {
+        // 422: none of the channels has a free slot — a state to explain, not
+        // a failure. Anything else is a failed request: the hint is simply
+        // unknown, and saving can still ask the server.
+        queueUnavailable.value = isAxiosError(error) && error.response?.status === 422;
+        nextSlot.value = null;
+        emit('update:queueHint', null);
+    } finally {
+        queueLoading.value = false;
+    }
+}
+
+watch(
+    [mode, channelIds],
+    ([current]) => {
+        if (current === 'queue') {
+            void loadQueueHint();
+        }
+    },
+    { deep: true },
+);
+
+const queueHintLabel = computed(() => {
+    if (!nextSlot.value) {
+        return null;
+    }
+
+    return new Intl.DateTimeFormat(locale.value, {
+        weekday: 'short',
+        day: 'numeric',
+        month: 'short',
+        hour: '2-digit',
+        minute: '2-digit',
+        timeZone: props.timezone,
+    }).format(new Date(nextSlot.value));
+});
+
+/** Quick times — see utils/quickTimes.ts. */
+const presets = computed(() => quickTimes(props.integrations.flatMap((integration) => integration.time_slots ?? []), props.timezone));
+
+/**
+ * Puts `time` ("HH:mm", profile timezone) on the chosen day. With no day
+ * chosen yet it is today — or tomorrow when that time has already passed,
+ * since a preset that lands in the past could never be saved.
+ */
+function applyPreset(time: string): void {
+    const base = props.modelValue ?? new Date().toISOString();
+    const day = utcIsoToZonedInput(base, props.timezone).slice(0, 10);
+    let iso = zonedInputToUtcIso(`${day}T${time}`, props.timezone);
+
+    if (!props.modelValue && new Date(iso).getTime() <= Date.now()) {
+        const next = new Date(`${day}T00:00:00Z`);
+        next.setUTCDate(next.getUTCDate() + 1);
+        iso = zonedInputToUtcIso(`${next.toISOString().slice(0, 10)}T${time}`, props.timezone);
+    }
+
+    emit('update:modelValue', iso);
+}
+
+function isPresetChosen(time: string): boolean {
+    return props.modelValue !== null && utcIsoToZonedInput(props.modelValue, props.timezone).slice(11, 16) === time;
 }
 const findingSlot = ref(false);
 const slotError = ref(false);
@@ -169,7 +278,7 @@ async function findSlot(): Promise<void> {
 
         <!-- The chosen mode is state, not action: surface + weight +
              aria-pressed, never --primary (color.md §3.1). -->
-        <div data-test="publish-mode" role="group" :aria-label="t('editor.publish.modeLabel')" class="grid grid-cols-2 overflow-hidden rounded-xl border border-border-strong">
+        <div data-test="publish-mode" role="group" :aria-label="t('editor.publish.modeLabel')" class="grid grid-cols-3 overflow-hidden rounded-xl border border-border-strong">
             <button
                 v-for="option in MODES"
                 :key="option"
@@ -193,6 +302,21 @@ async function findSlot(): Promise<void> {
                     class="w-full rounded-xl border border-border-strong bg-surface px-3 py-2 font-mono text-[13px] text-text focus:outline-none focus:ring-2 focus:ring-primary"
                 />
                 <p class="text-[11px] text-muted">{{ t('editor.schedule.timezoneHint', { tz: timezone }) }}</p>
+                <div class="flex flex-wrap items-center gap-1.5" role="group" :aria-label="t('editor.schedule.quickTime')">
+                    <span class="text-xs text-muted">{{ t('editor.schedule.quickTime') }}</span>
+                    <button
+                        v-for="time in presets"
+                        :key="time"
+                        type="button"
+                        data-test="time-preset"
+                        class="rounded-xl border px-2.5 py-1.5 font-mono text-xs transition focus:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+                        :class="isPresetChosen(time) ? 'border-text bg-surface font-semibold text-text' : 'border-border-strong bg-surface text-muted hover:text-text'"
+                        :aria-pressed="isPresetChosen(time)"
+                        @click="applyPreset(time)"
+                    >
+                        {{ time }}
+                    </button>
+                </div>
             </div>
 
             <div v-if="integrations.length > 0" class="flex flex-col gap-2 rounded-xl border border-border bg-surface-2 p-3">
@@ -232,6 +356,18 @@ async function findSlot(): Promise<void> {
                 </div>
             </div>
 
+        </template>
+
+        <!-- The server chooses the time: nothing to type, only the slot it
+             would take right now, as a hint. -->
+        <div v-if="mode === 'queue'" data-test="queue-hint" class="flex flex-col gap-1 rounded-xl border border-border bg-surface-2 p-3">
+            <p v-if="queueUnavailable" class="text-sm text-muted">{{ t('editor.publish.noSlots') }}</p>
+            <p v-else-if="queueHintLabel" class="font-mono text-sm text-text">{{ t('editor.publish.nextSlot', { when: queueHintLabel }) }}</p>
+            <p v-else-if="queueLoading" class="text-sm text-muted">{{ t('editor.publish.queueLoading') }}</p>
+            <p class="text-[11px] text-muted">{{ t('editor.publish.queueHint') }}</p>
+        </div>
+
+        <template v-if="mode !== 'now'">
             <RepeatControl :model-value="repeat" :timezone="timezone" @update:model-value="emit('update:repeat', $event)" />
             <p v-if="repeatIncomplete" class="text-sm text-muted">{{ t('editor.repeat.needsEnd') }}</p>
         </template>
