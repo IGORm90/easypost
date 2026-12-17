@@ -334,6 +334,73 @@ it('fetchList({ reset: true }) throws away what a previous filter accumulated', 
   expect(get).toHaveBeenLastCalledWith('/posts', { params: { page: 1, state: undefined, customer: undefined, tags: undefined } })
 })
 
+it('fetchList() adds the filters beyond the tabs under the names the API uses', async () => {
+  const { usePostsStore } = await import('../posts')
+  get.mockResolvedValueOnce(page([]))
+
+  const store = usePostsStore()
+  store.listFilters = { state: 'DRAFT', extra: { q: 'launch', integration: ['a'], provider: ['x'], sort: 'publish_at_asc', from: '2026-12-01T00:00:00.000Z' } }
+  await store.fetchList({ reset: true })
+
+  expect(get).toHaveBeenCalledWith('/posts', {
+    params: {
+      page: 1,
+      state: 'DRAFT',
+      customer: undefined,
+      tags: undefined,
+      q: 'launch',
+      integration: ['a'],
+      provider: ['x'],
+      sort: 'publish_at_asc',
+      from: '2026-12-01T00:00:00.000Z',
+    },
+  })
+})
+
+/*
+ * Changing a filter while the previous one is still loading is the normal
+ * case once search and period exist. The new request must not be dropped
+ * (it used to be: a load in flight made every later call a no-op), and
+ * the old answer, arriving last, must not overwrite the new one.
+ */
+it('fetchList({ reset: true }) is not dropped by a load in flight, and the stale answer is discarded', async () => {
+  const { usePostsStore } = await import('../posts')
+  const store = usePostsStore()
+
+  let resolveOld!: (value: unknown) => void
+  get.mockReturnValueOnce(new Promise((resolve) => { resolveOld = resolve }))
+  store.listFilters = { state: 'DRAFT' }
+  const old = store.fetchList({ reset: true })
+
+  get.mockResolvedValueOnce(page([listRow({ id: 'new' })]))
+  store.listFilters = { state: 'ERROR' }
+  await store.fetchList({ reset: true })
+  expect(store.list.map((row) => row.id)).toEqual(['new'])
+
+  resolveOld(page([listRow({ id: 'old' })]))
+  await old
+
+  expect(get).toHaveBeenCalledTimes(2)
+  expect(store.list.map((row) => row.id)).toEqual(['new'])
+  expect(store.listLoading).toBe(false)
+})
+
+it('fetchList() does not surface the failure of a query that has been replaced', async () => {
+  const { usePostsStore } = await import('../posts')
+  const store = usePostsStore()
+
+  let rejectOld!: (reason: unknown) => void
+  get.mockReturnValueOnce(new Promise((_, reject) => { rejectOld = reject }))
+  const old = store.fetchList({ reset: true })
+
+  get.mockResolvedValueOnce(page([listRow({ id: 'new' })]))
+  await store.fetchList({ reset: true })
+
+  rejectOld(new Error('network'))
+  await expect(old).resolves.toBeUndefined()
+  expect(store.list.map((row) => row.id)).toEqual(['new'])
+})
+
 it('remove() takes the row out of the list too, and puts it back at its index on failure', async () => {
   const { usePostsStore } = await import('../posts')
   const store = usePostsStore()

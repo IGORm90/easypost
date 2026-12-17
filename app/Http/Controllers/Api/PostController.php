@@ -85,12 +85,7 @@ class PostController extends Controller
      */
     public function index(PostListRequest $request): JsonResponse
     {
-        $groups = $this->calendar->list(
-            $request->state(),
-            $request->filled('customer') ? $request->string('customer')->toString() : null,
-            $request->input('tags', []),
-            $request->perPage(),
-        );
+        $groups = $this->calendar->list($request->filters(), $request->perPage());
 
         return PostGroupListResource::collection($groups)->response();
     }

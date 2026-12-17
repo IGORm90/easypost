@@ -2,6 +2,7 @@
 import { computed } from 'vue';
 import { useI18n } from 'vue-i18n';
 import Badge from '../ui/Badge.vue';
+import Button from '../ui/Button.vue';
 import PostActionsMenu from './PostActionsMenu.vue';
 import { zonedDayKey } from '../../utils/zonedDateTime';
 import type { PostListRow } from '../../stores/posts';
@@ -29,9 +30,16 @@ const props = defineProps<{
     timezone: string;
     /** Which filter produced this result, so an empty one can explain itself. */
     stateFilter: PostStateFilter;
+    /**
+     * Whether anything besides the status tab is narrowing the list. The
+     * tab's explanation ("No drafts. Anything you start…") is only true
+     * while the tab is the whole story; with a search or a channel on top,
+     * an empty result means "nothing matched" and the way out is a reset.
+     */
+    filtered?: boolean;
 }>();
 
-const emit = defineEmits<{ edit: [string]; share: [string]; duplicate: [string]; remove: [string] }>();
+const emit = defineEmits<{ edit: [string]; share: [string]; duplicate: [string]; remove: [string]; reset: [] }>();
 
 const { t, locale } = useI18n();
 
@@ -157,9 +165,10 @@ const channelNames = (row: PostListRow): string => row.channels.map((channel) =>
 
 <template>
     <div class="flex flex-col gap-4">
-        <p v-if="entries.length === 0" class="rounded-lg border border-border bg-surface px-4 py-6 text-sm text-muted">
-            {{ t(`calendar.list.empty.${stateFilter}`) }}
-        </p>
+        <div v-if="entries.length === 0" class="flex flex-col items-start gap-3 rounded-lg border border-border bg-surface px-4 py-6 text-sm text-muted">
+            <p>{{ filtered ? t('calendar.list.empty.noResults') : t(`calendar.list.empty.${stateFilter}`) }}</p>
+            <Button v-if="filtered" variant="secondary" data-test="reset-filters" @click="emit('reset')">{{ t('calendar.list.empty.reset') }}</Button>
+        </div>
 
         <!--
             «Кобальт»: a table, one row per post, under one heading row per

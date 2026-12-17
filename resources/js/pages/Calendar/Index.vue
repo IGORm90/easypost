@@ -10,6 +10,7 @@ import CalendarGrid from '../../components/calendar/CalendarGrid.vue';
 import ViewSwitcher, { type CalendarView } from '../../components/calendar/ViewSwitcher.vue';
 import DisplayModeSwitcher, { type DisplayMode } from '../../components/calendar/DisplayModeSwitcher.vue';
 import StateFilter, { type PostStateFilter } from '../../components/calendar/StateFilter.vue';
+import ListFilters from '../../components/calendar/ListFilters.vue';
 import PostList from '../../components/calendar/PostList.vue';
 import TagFilter from '../../components/calendar/TagFilter.vue';
 import TagManager from '../../components/tags/TagManager.vue';
@@ -24,6 +25,15 @@ import { useIntegrationsStore } from '../../stores/integrations';
 import { zonedDayKey } from '../../utils/zonedDateTime';
 import { addDays, weekDays, weekRange, weekStartKey } from '../../utils/week';
 import { api } from '../../api/client';
+import {
+    emptyListFilters,
+    hasListFilters,
+    listFiltersFromQuery,
+    listFiltersToParams,
+    listFiltersToQuery,
+    type ListFilterState,
+    type ListSort,
+} from '../../utils/postListFilters';
 
 const { t, locale } = useI18n();
 const route = useRoute();
@@ -57,6 +67,12 @@ const mode = ref<DisplayMode>(MODES.includes(route.query.mode as DisplayMode) ? 
 const stateFilter = ref<PostStateFilter>(
     STATES.includes(route.query.state as PostStateFilter) ? (route.query.state as PostStateFilter) : 'all',
 );
+/**
+ * The list's filters beyond the tabs, the customer and the tags: channel,
+ * network, period, sort and search. Read from the URL like `mode` and
+ * `state`, with the same forgiving fallback — see utils/postListFilters.ts.
+ */
+const listFilters = ref<ListFilterState>(listFiltersFromQuery(route.query));
 const listLoadingMore = ref(false);
 /**
  * Whether the last list load failed. Kept apart from `notice` because it
@@ -126,6 +142,15 @@ function loadChannels(): void {
     integrations.fetch().catch(() => undefined);
 }
 
+/** The filters row offers the organization's channels and their networks by name. Non-fatal for the same reason as the lanes. */
+function loadListOptions(): void {
+    loadChannels();
+
+    if (integrations.providers.length === 0) {
+        integrations.fetchProviders().catch(() => undefined);
+    }
+}
+
 async function loadTags(): Promise<void> {
     try {
         const { data } = await api.get<CalendarTag[]>('/tags');
@@ -182,6 +207,7 @@ async function loadList(): Promise<void> {
         state: stateFilter.value === 'all' ? undefined : stateFilter.value,
         customer: customer.value.trim() || undefined,
         tags: selectedTags.value.length ? selectedTags.value : undefined,
+        extra: listFiltersToParams(listFilters.value, timezone.value, new Date()),
     };
 
     loading.value = true;
@@ -211,17 +237,43 @@ async function loadMore(): Promise<void> {
 }
 
 /**
+ * One click can change several filters at once (the reset button clears
+ * the tab, the customer, the tags and these), and each has its own watcher.
+ * Collapsing them into one load per tick keeps that a single request
+ * rather than one per watcher.
+ */
+let listLoadQueued = false;
+
+function queueListLoad(): void {
+    if (listLoadQueued) {
+        return;
+    }
+
+    listLoadQueued = true;
+    queueMicrotask(() => {
+        listLoadQueued = false;
+        void loadList();
+    });
+}
+
+/**
  * Whichever surface is showing gets refreshed; the other one is refetched
  * when it comes back, so there is no point paying for it now.
  */
 function reload(): void {
     if (mode.value === 'list') {
-        void loadList();
+        queueListLoad();
 
         return;
     }
 
     void load();
+}
+
+const LIST_FILTER_KEYS = ['period', 'from', 'to', 'sort', 'q', 'integration', 'provider'];
+
+function withoutListFilterKeys(query: typeof route.query): typeof route.query {
+    return Object.fromEntries(Object.entries(query).filter(([key]) => !LIST_FILTER_KEYS.includes(key)));
 }
 
 /**
@@ -233,9 +285,12 @@ function reload(): void {
 function syncQuery(): void {
     void router.replace({
         query: {
-            ...route.query,
+            ...withoutListFilterKeys(route.query),
             mode: mode.value === 'channels' ? undefined : mode.value,
             state: stateFilter.value === 'all' ? undefined : stateFilter.value,
+            // Only the list has them; a grid URL carrying `q=` would
+            // read as a filter the grid does not apply.
+            ...(mode.value === 'list' ? listFiltersToQuery(listFilters.value) : {}),
         },
     });
 }
@@ -244,7 +299,8 @@ watch(mode, (next) => {
     syncQuery();
 
     if (next === 'list') {
-        void loadList();
+        loadListOptions();
+        queueListLoad();
 
         return;
     }
@@ -260,11 +316,99 @@ watch(mode, (next) => {
 
 watch(stateFilter, () => {
     syncQuery();
-    void loadList();
+    queueListLoad();
 });
+
+/*
+ * Typing in the search box searches after a pause; every other change
+ * applies at once. `syncedQuery` is what the last change left in the box,
+ * so a click on a sort order while a search is still pending applies both.
+ */
+let searchDebounce: ReturnType<typeof setTimeout> | undefined;
+let syncedQuery = listFilters.value.q;
+
+function applyListFilters(): void {
+    syncQuery();
+    queueListLoad();
+}
+
+watch(
+    listFilters,
+    (next) => {
+        clearTimeout(searchDebounce);
+
+        if (next.q !== syncedQuery) {
+            syncedQuery = next.q;
+            searchDebounce = setTimeout(applyListFilters, 300);
+
+            return;
+        }
+
+        applyListFilters();
+    },
+    { deep: true },
+);
+
+/*
+ * The URL is the state, so a change to it that did not come from this page
+ * has to be taken in: the sidebar's «Drafts» link while the calendar is
+ * already open (same route, so the page is not remounted), and the
+ * browser's Back and Forward. The page's own `router.replace` lands here
+ * too and finds nothing to change, which is what keeps this from looping.
+ * The list filters are only read while the list is showing: the grid's URL
+ * carries none, and that must not wipe what the list was left with.
+ */
+watch(
+    () => route.query,
+    (query) => {
+        const nextMode = MODES.includes(query.mode as DisplayMode) ? (query.mode as DisplayMode) : 'channels';
+        const nextState = STATES.includes(query.state as PostStateFilter) ? (query.state as PostStateFilter) : 'all';
+        const nextFilters = listFiltersFromQuery(query);
+
+        if (nextMode !== mode.value) {
+            mode.value = nextMode;
+        }
+
+        if (nextState !== stateFilter.value) {
+            stateFilter.value = nextState;
+        }
+
+        if (nextMode === 'list' && JSON.stringify(nextFilters) !== JSON.stringify(listFilters.value)) {
+            syncedQuery = nextFilters.q;
+            listFilters.value = nextFilters;
+        }
+    },
+);
+
+/** The one reset for everything narrowing the list: the tab, the customer, the tags and the filters row. */
+function resetFilters(): void {
+    // Clearing the box is not "typing": without this the watcher below
+    // would wait out the search debounce before applying the reset.
+    syncedQuery = '';
+    stateFilter.value = 'all';
+    customer.value = '';
+    selectedTags.value = [];
+    listFilters.value = emptyListFilters();
+}
+
+const filtered = computed(
+    () => hasListFilters(listFilters.value) || customer.value.trim() !== '' || selectedTags.value.length > 0,
+);
+
+/** What the server sorts by while the user has not chosen — mirrors `PostListRequest::sort()`. */
+const defaultSort = computed<ListSort>(() => (stateFilter.value === 'DRAFT' ? 'updated_at_desc' : 'publish_at_desc'));
+
+const filterChannels = computed(() => integrations.list);
+const filterProviders = computed(() =>
+    [...new Set(integrations.list.map((channel) => channel.provider_identifier))].map((id) => ({
+        id,
+        name: integrations.providers.find((provider) => provider.identifier === id)?.name ?? id,
+    })),
+);
 
 onMounted(() => {
     if (mode.value === 'list') {
+        loadListOptions();
         void loadList();
     }
 
@@ -286,7 +430,15 @@ function onRangeChange(next: { from: string; to: string }): void {
 let customerDebounce: ReturnType<typeof setTimeout> | undefined;
 watch(customer, () => {
     clearTimeout(customerDebounce);
-    customerDebounce = setTimeout(reload, 300);
+    customerDebounce = setTimeout(() => {
+        // The reset button clears the customer along with everything else
+        // and has already reloaded; do not load the same query again.
+        if (mode.value === 'list' && postsStore.listFilters.customer === (customer.value.trim() || undefined)) {
+            return;
+        }
+
+        reload();
+    }, 300);
 });
 
 watch(selectedTags, reload, { deep: true });
@@ -497,6 +649,16 @@ function onNewPost(): void {
 
             <StateFilter v-if="mode === 'list'" v-model="stateFilter" />
 
+            <ListFilters
+                v-if="mode === 'list'"
+                v-model="listFilters"
+                :channels="filterChannels"
+                :providers="filterProviders"
+                :default-sort="defaultSort"
+                :can-reset="filtered"
+                @reset="resetFilters"
+            />
+
             <Toast v-if="notice" :variant="notice.variant" @dismiss="notice = null">{{ notice.text }}</Toast>
 
             <!--
@@ -538,6 +700,8 @@ function onNewPost(): void {
                     :entries="postsStore.list"
                     :timezone="timezone"
                     :state-filter="stateFilter"
+                    :filtered="filtered"
+                    @reset="resetFilters"
                     @edit="onEdit"
                     @share="onShare"
                     @duplicate="onDuplicate"

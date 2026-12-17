@@ -7,7 +7,7 @@ import LanguageSwitcher from '../../components/LanguageSwitcher.vue';
 import TimezoneClock from '../../components/TimezoneClock.vue';
 import en from '../../i18n/en.json';
 
-const route = reactive<{ name: string; meta: { navSection?: string } }>({ name: 'home', meta: {} });
+const route = reactive<{ name: string; meta: { navSection?: string }; query: Record<string, string> }>({ name: 'home', meta: {}, query: {} });
 
 vi.mock('vue-router', async (importOriginal) => ({
     ...await importOriginal<typeof import('vue-router')>(),
@@ -25,6 +25,7 @@ function mountLayout({ superadmin = false } = {}) {
     setActivePinia(createPinia());
     route.name = 'home';
     route.meta = {};
+    route.query = {};
     // Task 1.7: the admin destination is the one entry the sidebar hides
     // from users who cannot reach it, so the session state has to be
     // seeded before mount rather than after.
@@ -33,7 +34,7 @@ function mountLayout({ superadmin = false } = {}) {
     return mount(AppLayout, {
         global: {
             stubs: {
-                RouterLink: { props: ['to'], template: '<a :data-route="to.name"><slot /></a>' },
+                RouterLink: { props: ['to'], template: '<a :data-route="to.name" :data-query="JSON.stringify(to.query ?? {})"><slot /></a>' },
                 OrganizationSwitcher: true,
                 ThemeToggle: true,
                 LanguageSwitcher: true,
@@ -46,7 +47,7 @@ function mountLayout({ superadmin = false } = {}) {
 }
 
 /** Every destination the sidebar offers must be reachable on a phone too. */
-const DESTINATIONS = ['post-create', 'home', 'channels', 'queue', 'media', 'workspaces', 'settings-profile', 'settings-team', 'settings-sets', 'settings-signatures'];
+const DESTINATIONS = ['post-create', 'home', 'home', 'channels', 'queue', 'media', 'workspaces', 'settings-profile', 'settings-team', 'settings-sets', 'settings-signatures'];
 
 function routeNames(wrapper: ReturnType<typeof mountLayout>, selector: string): string[] {
     // `a[data-route]`: only the SPA's own destinations. The monitoring links
@@ -86,7 +87,7 @@ it('puts the workspace switcher and the signed-in user in the sidebar, as the Co
     const w = mount(AppLayout, {
         global: {
             stubs: {
-                RouterLink: { props: ['to'], template: '<a :data-route="to.name"><slot /></a>' },
+                RouterLink: { props: ['to'], template: '<a :data-route="to.name" :data-query="JSON.stringify(to.query ?? {})"><slot /></a>' },
                 OrganizationSwitcher: { template: '<div data-test="org-switcher" />' },
                 ThemeToggle: true,
                 LimitToast: true,
@@ -305,4 +306,52 @@ it.each(['aside', '[data-test="mobile-nav"]'])('offers "New post" first in %s, w
     expect(link.text()).toBe(en.nav.newPost);
     expect(link.classes().join(' ')).not.toMatch(/\bbg-primary\b/);
     expect(w.findAll(`${menu} a[data-route]`)[0].attributes('data-test')).toBe('nav-new-post');
+});
+
+/*
+ * «Drafts» is a shortcut into the calendar's list (`?mode=list&state=DRAFT`),
+ * not a screen of its own — so it shares the `home` route with «Calendar»,
+ * and the two must not both read as "you are here".
+ */
+describe('the drafts shortcut', () => {
+    const MENUS = ['aside', '[data-test="mobile-nav"]'];
+
+    function links(w: ReturnType<typeof mountLayout>, menu: string) {
+        const [calendar, drafts] = w.findAll(`${menu} a[data-route="home"]`);
+
+        return { calendar, drafts };
+    }
+
+    it.each(MENUS)('links to the draft list in %s', (menu) => {
+        const { drafts } = links(mountLayout(), menu);
+
+        expect(drafts.text()).toBe(en.nav.drafts);
+        expect(JSON.parse(drafts.attributes('data-query') ?? '{}')).toEqual({ mode: 'list', state: 'DRAFT' });
+    });
+
+    it.each(MENUS)('marks only Calendar active on the plain calendar in %s', (menu) => {
+        const { calendar, drafts } = links(mountLayout(), menu);
+
+        expect(calendar.classes()).toContain('bg-nav-active');
+        expect(drafts.classes()).not.toContain('bg-nav-active');
+    });
+
+    it.each(MENUS)('marks only Drafts active on the draft list in %s', async (menu) => {
+        const w = mountLayout();
+        route.query = { mode: 'list', state: 'DRAFT' };
+        await nextTick();
+
+        const { calendar, drafts } = links(w, menu);
+
+        expect(drafts.classes()).toContain('bg-nav-active');
+        expect(calendar.classes()).not.toContain('bg-nav-active');
+    });
+
+    it.each(MENUS)('does not claim a list filtered some other way in %s', async (menu) => {
+        const w = mountLayout();
+        route.query = { mode: 'list', state: 'ERROR' };
+        await nextTick();
+
+        expect(links(w, menu).drafts.classes()).not.toContain('bg-nav-active');
+    });
 });

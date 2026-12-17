@@ -24,7 +24,8 @@
     "logout": "Log out",
     "settings": "Settings",
     "instance": "Instance",
-    "newPost": "New post"
+    "newPost": "New post",
+    "drafts": "Drafts"
   },
   "ui": {
     "close": "Close",
@@ -309,7 +310,32 @@
       "customerPlaceholder": "Filter by customer",
       "tags": "Tags",
       "noTags": "No tags yet.",
-      "all": "all"
+      "all": "all",
+      "channels": "Channels",
+      "channelsAll": "All",
+      "channelsCount": "{count} selected",
+      "noChannels": "No channels yet.",
+      "provider": "Network",
+      "providerAll": "All",
+      "period": "Period",
+      "periods": {
+        "all": "All time",
+        "d7": "7 days",
+        "d30": "30 days",
+        "d90": "90 days",
+        "custom": "Custom"
+      },
+      "from": "From",
+      "to": "To",
+      "sort": "Sort",
+      "sorts": {
+        "publish_at_desc": "Newest first",
+        "publish_at_asc": "Oldest first",
+        "updated_at_desc": "Recently edited"
+      },
+      "search": "Search",
+      "searchPlaceholder": "Post text",
+      "reset": "Reset filters"
     },
     "state": {
       "DRAFT": "Draft",
@@ -369,7 +395,9 @@
         "SCHEDULED": "Nothing is scheduled right now.",
         "QUEUE": "Nothing is publishing right now.",
         "PUBLISHED": "Nothing has published yet.",
-        "ERROR": "Nothing has failed to publish. That is the good outcome."
+        "ERROR": "Nothing has failed to publish. That is the good outcome.",
+        "noResults": "Nothing found. Try relaxing the filters.",
+        "reset": "Reset filters"
       },
       "comments": "{count} comment(s)",
       "loadMore": "Show more",

@@ -123,3 +123,31 @@ it('marks a repeating post with text beside an icon, not with colour', () => {
     expect(plain.text()).not.toContain('Repeating post');
     expect(repeating.findAll('svg').length).toBeGreaterThan(plain.findAll('svg').length);
 });
+
+/*
+ * An explanation of why a status tab is empty ("No drafts. Anything you
+ * start without scheduling lands here.") is only true while that tab is
+ * the whole story. With a search or a channel on top, an empty list means
+ * "nothing matched", and the way out is to relax the filters.
+ */
+it('says nothing was found, and offers a reset, when other filters are narrowing an empty list', async () => {
+    const w = mount(PostList, {
+        props: { entries: [], timezone: 'UTC', stateFilter: 'DRAFT', filtered: true },
+        global: { plugins: [i18n] },
+    });
+
+    expect(w.text()).toContain('Nothing found');
+    expect(w.text()).not.toContain('No drafts');
+
+    await w.get('[data-test="reset-filters"]').trigger('click');
+    expect(w.emitted('reset')).toHaveLength(1);
+});
+
+it('offers no reset when the empty state is the plain explanation', () => {
+    const w = mount(PostList, {
+        props: { entries: [], timezone: 'UTC', stateFilter: 'DRAFT' },
+        global: { plugins: [i18n] },
+    });
+
+    expect(w.find('[data-test="reset-filters"]').exists()).toBe(false);
+});

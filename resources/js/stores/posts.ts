@@ -1,5 +1,6 @@
 import { defineStore } from 'pinia';
 import { api } from '../api/client';
+import type { ListFilterParams } from '../utils/postListFilters';
 
 /** Mirrors IntegrationResource's calendar-relevant fields (Task 21's CalendarEntryResource nests this per post). */
 export interface CalendarIntegration {
@@ -81,7 +82,12 @@ export interface PostListFilters {
     state?: string;
     customer?: string;
     tags?: string[];
+    /** The rest, already in the API's own parameter names — see `listFiltersToParams()`. */
+    extra?: ListFilterParams;
 }
+
+/** Which list query is current; a response from an older one is thrown away. Module scope: it is not state anything renders. */
+let listRequest = 0;
 
 interface PostsState {
     entries: CalendarEntry[];
@@ -147,22 +153,30 @@ export const usePostsStore = defineStore('posts', {
          * not do it differently.
          *
          * The page number never reaches the URL — only the mode and the
-         * state filter do (see Calendar/Index.vue), so a forwarded link
+         * filters do (see Calendar/Index.vue), so a forwarded link
          * opens at the top of the list rather than at whatever page the
          * sender had scrolled to, on a list whose contents will have
          * moved by then anyway.
+         *
+         * `reset` starts a different query, so it takes over: it is never
+         * dropped because an earlier load is still in flight, and that
+         * earlier load's answer is discarded when it finally arrives. Both
+         * matter once the list has filters that change while someone types
+         * or clicks. A plain call (the next page of the same query) still
+         * yields to a load in flight, so a double click does not fetch the
+         * same page twice.
          */
         async fetchList(options: { reset?: boolean } = {}): Promise<void> {
             if (options.reset) {
+                listRequest += 1;
                 this.list = [];
                 this.listPage = 0;
                 this.listHasMore = true;
-            }
-
-            if (!this.listHasMore || this.listLoading) {
+            } else if (!this.listHasMore || this.listLoading) {
                 return;
             }
 
+            const request = listRequest;
             this.listLoading = true;
 
             try {
@@ -172,14 +186,26 @@ export const usePostsStore = defineStore('posts', {
                         state: this.listFilters.state,
                         customer: this.listFilters.customer,
                         tags: this.listFilters.tags,
+                        ...this.listFilters.extra,
                     },
                 });
+
+                if (request !== listRequest) {
+                    return;
+                }
 
                 this.list.push(...data.data);
                 this.listPage = data.meta.current_page;
                 this.listHasMore = data.meta.current_page < data.meta.last_page;
+            } catch (error) {
+                // A superseded query failing says nothing about the current one.
+                if (request === listRequest) {
+                    throw error;
+                }
             } finally {
-                this.listLoading = false;
+                if (request === listRequest) {
+                    this.listLoading = false;
+                }
             }
         },
         async fetchRange(from: string, to: string, filters: CalendarFilters = {}): Promise<void> {

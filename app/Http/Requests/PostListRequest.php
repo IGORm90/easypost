@@ -2,7 +2,9 @@
 
 namespace App\Http\Requests;
 
+use App\Enums\PostListSort;
 use App\Enums\PostState;
+use App\Services\Posts\PostListFilters;
 use Illuminate\Foundation\Http\FormRequest;
 use Illuminate\Validation\Rule;
 
@@ -27,6 +29,16 @@ use Illuminate\Validation\Rule;
  * "no filter" would answer a question the caller did not ask, and the one
  * screen this feeds is the one people use to find posts that failed.
  *
+ * `integration[]`/`provider[]` match a group when ANY of its posts went
+ * to such a channel/network. An id that is not in this organization is
+ * not an error: the tenant scope on the relation makes it match nothing,
+ * which is the same answer an id that never existed gets.
+ *
+ * `from`/`to` are dates in the calendar's own spelling — the SPA sends
+ * the start and the end of a local day with its UTC offset, since an
+ * organization carries no timezone of its own. An inverted range is a
+ * 422, not an empty page the caller has to puzzle over.
+ *
  * `per_page`'s ceiling is a validation rule, not a clamp: `?per_page=100000`
  * must be refused, not quietly turned into a request for a hundred
  * thousand rows plus their eager-loaded posts, channels and tags.
@@ -37,6 +49,8 @@ class PostListRequest extends FormRequest
     public const DEFAULT_PER_PAGE = 25;
 
     public const MAX_PER_PAGE = 100;
+
+    public const MAX_SEARCH_LENGTH = 100;
 
     public function authorize(): bool
     {
@@ -53,6 +67,14 @@ class PostListRequest extends FormRequest
             'customer' => ['sometimes', 'nullable', 'string', 'max:255'],
             'tags' => ['sometimes', 'array'],
             'tags.*' => ['string'],
+            'integration' => ['sometimes', 'array'],
+            'integration.*' => ['string'],
+            'provider' => ['sometimes', 'array'],
+            'provider.*' => ['string'],
+            'from' => ['sometimes', 'nullable', 'date'],
+            'to' => ['sometimes', 'nullable', 'date', 'after_or_equal:from'],
+            'sort' => ['sometimes', 'string', Rule::in(PostListSort::values())],
+            'q' => ['sometimes', 'nullable', 'string', 'min:2', 'max:'.self::MAX_SEARCH_LENGTH],
             'page' => ['sometimes', 'integer', 'min:1'],
             'per_page' => ['sometimes', 'integer', 'min:1', 'max:'.self::MAX_PER_PAGE],
         ];
@@ -67,6 +89,42 @@ class PostListRequest extends FormRequest
         $state = $this->string('state')->toString();
 
         return $state === '' || $state === 'all' ? null : PostState::from($state);
+    }
+
+    /**
+     * The requested ordering. Without an explicit `sort`, drafts list by
+     * last edit — a draft's own date is usually the stamp of its creation
+     * and says little about what someone is currently working on — and
+     * everything else by its date, newest first.
+     */
+    public function sort(): PostListSort
+    {
+        if ($this->filled('sort')) {
+            return PostListSort::from($this->string('sort')->toString());
+        }
+
+        return $this->state() === PostState::DRAFT ? PostListSort::UPDATED_AT_DESC : PostListSort::PUBLISH_AT_DESC;
+    }
+
+    /**
+     * `from`/`to` are normalised to UTC here because they are later bound
+     * into a raw `where`, and Laravel formats a bound Carbon as a plain
+     * `Y-m-d H:i:s` without converting it: `09:30+03:00` would be compared
+     * as 09:30 UTC, three hours late.
+     */
+    public function filters(): PostListFilters
+    {
+        return new PostListFilters(
+            sort: $this->sort(),
+            state: $this->state(),
+            customer: $this->filled('customer') ? $this->string('customer')->toString() : null,
+            tagIds: array_values((array) $this->input('tags', [])),
+            integrationIds: array_values((array) $this->input('integration', [])),
+            providers: array_values((array) $this->input('provider', [])),
+            from: $this->filled('from') ? $this->date('from')?->utc() : null,
+            to: $this->filled('to') ? $this->date('to')?->utc() : null,
+            search: $this->filled('q') ? trim($this->string('q')->toString()) : null,
+        );
     }
 
     public function perPage(): int

@@ -6,10 +6,12 @@ import TagFilter from '../../../components/calendar/TagFilter.vue';
 import TagManager from '../../../components/tags/TagManager.vue';
 import ViewSwitcher from '../../../components/calendar/ViewSwitcher.vue';
 import DisplayModeSwitcher from '../../../components/calendar/DisplayModeSwitcher.vue';
+import ListFilters from '../../../components/calendar/ListFilters.vue';
 import StateFilter from '../../../components/calendar/StateFilter.vue';
 import PostList from '../../../components/calendar/PostList.vue';
 import ChannelLanes from '../../../components/calendar/ChannelLanes.vue';
 import CalendarStats from '../../../components/calendar/CalendarStats.vue';
+import { emptyListFilters } from '../../../utils/postListFilters';
 import en from '../../../i18n/en.json';
 
 const get = vi.fn();
@@ -359,3 +361,166 @@ it('opens the post editor page for the post a card was clicked on', async () => 
     expect(router.currentRoute.value.name).toBe('post-edit');
     expect(router.currentRoute.value.params.id).toBe('group-7');
 });
+
+/*
+ * The list's second row of filters: channel, network, period, sort and
+ * search. Like `mode` and `state` they live in the URL, so a filtered
+ * list is a link that can be forwarded.
+ */
+describe('the list filters', () => {
+    function postsCalls() {
+        return get.mock.calls.filter(([url]) => url === '/posts');
+    }
+
+    it('shows them in the list only', async () => {
+        expect((await mountPage({ mode: 'list' })).w.findComponent(ListFilters).exists()).toBe(true);
+        expect((await mountPage({ mode: 'grid' })).w.findComponent(ListFilters).exists()).toBe(false);
+    });
+
+    it('opens the list already filtered when the URL says so, and asks the API for exactly that', async () => {
+        const { w } = await mountPage({ mode: 'list', provider: 'x', integration: 'a', sort: 'publish_at_asc', q: 'launch', period: '30' });
+
+        expect(w.findComponent(ListFilters).props('modelValue')).toMatchObject({
+            period: '30',
+            sort: 'publish_at_asc',
+            q: 'launch',
+            integrations: ['a'],
+            providers: ['x'],
+        });
+
+        const params = postsCalls()[0][1].params;
+        expect(params).toMatchObject({ page: 1, sort: 'publish_at_asc', q: 'launch', integration: ['a'], provider: ['x'] });
+        // «Last 30 days» became whole days for the API, not a preset name.
+        expect(params.from).toMatch(/T00:00:00\.000Z$/);
+        expect(params.to).toMatch(/T23:59:59\.000Z$/);
+        expect(params.period).toBeUndefined();
+    });
+
+    it('writes a changed filter to the URL and reloads the list from its first page', async () => {
+        const { w, router } = await mountPage({ mode: 'list' });
+        get.mockClear();
+
+        w.findComponent(ListFilters).vm.$emit('update:modelValue', { ...emptyListFilters(), providers: ['x'], sort: 'updated_at_desc' });
+        await flushPromises();
+
+        expect(router.currentRoute.value.query).toMatchObject({ mode: 'list', provider: ['x'], sort: 'updated_at_desc' });
+        expect(postsCalls()).toHaveLength(1);
+        expect(postsCalls()[0][1].params).toMatchObject({ page: 1, provider: ['x'], sort: 'updated_at_desc' });
+    });
+
+    it('waits for a pause in typing before searching', async () => {
+        vi.useFakeTimers();
+
+        try {
+            const { w, router } = await mountPage({ mode: 'list' });
+            get.mockClear();
+
+            w.findComponent(ListFilters).vm.$emit('update:modelValue', { ...emptyListFilters(), q: 'la' });
+            w.findComponent(ListFilters).vm.$emit('update:modelValue', { ...emptyListFilters(), q: 'launch' });
+            await vi.advanceTimersByTimeAsync(299);
+            expect(postsCalls()).toHaveLength(0);
+
+            await vi.advanceTimersByTimeAsync(1);
+            await flushPromises();
+            expect(postsCalls()).toHaveLength(1);
+            expect(postsCalls()[0][1].params.q).toBe('launch');
+            expect(router.currentRoute.value.query.q).toBe('launch');
+        } finally {
+            vi.useRealTimers();
+        }
+    });
+
+    it('resets every filter — the tabs, the customer, the tags and these — in one go', async () => {
+        const { w, router } = await mountPage({ mode: 'list', state: 'DRAFT', q: 'launch', provider: 'x' });
+        w.findComponent(TagFilter).vm.$emit('update:modelValue', ['t-1']);
+        await flushPromises();
+        get.mockClear();
+
+        w.findComponent(ListFilters).vm.$emit('reset');
+        await flushPromises();
+
+        expect(router.currentRoute.value.query).toEqual({ mode: 'list' });
+        expect(w.findComponent(StateFilter).props('modelValue')).toBe('all');
+        expect(w.findComponent(TagFilter).props('modelValue')).toEqual([]);
+        expect(postsCalls().at(-1)?.[1].params.tags).toBeUndefined();
+    });
+
+    it('lets the list explain an empty state only while the status tab is the sole filter', async () => {
+        const { w } = await mountPage({ mode: 'list', state: 'DRAFT' });
+        expect(w.findComponent(PostList).props('filtered')).toBe(false);
+
+        w.findComponent(ListFilters).vm.$emit('update:modelValue', { ...emptyListFilters(), q: 'launch' });
+        await flushPromises();
+        expect(w.findComponent(PostList).props('filtered')).toBe(true);
+    });
+
+    it('offers the channels the organization has, and only the networks among them', async () => {
+        get.mockImplementation((url: string) => {
+            if (url === '/integrations') {
+                return Promise.resolve({
+                    data: [
+                        { id: 'a', name: 'A', provider_identifier: 'x', picture: null, disabled: false },
+                        { id: 'b', name: 'B', provider_identifier: 'x', picture: null, disabled: true },
+                        { id: 'c', name: 'C', provider_identifier: 'y', picture: null, disabled: false },
+                    ],
+                });
+            }
+
+            if (url === '/posts') {
+                return Promise.resolve({ data: { data: [], meta: { current_page: 1, last_page: 1 } } });
+            }
+
+            return Promise.resolve({ data: [] });
+        });
+
+        const { w } = await mountPage({ mode: 'list' });
+
+        // A disabled channel can still hold old posts, so it stays filterable.
+        expect(w.findComponent(ListFilters).props('channels').map((c: { id: string }) => c.id)).toEqual(['a', 'b', 'c']);
+        expect(w.findComponent(ListFilters).props('providers').map((p: { id: string }) => p.id)).toEqual(['x', 'y']);
+    });
+
+    it('follows the URL when it changes under the page — the Drafts shortcut, Back and Forward', async () => {
+        // On the calendar itself: the same route, so the page is not remounted.
+        const { w, router } = await mountPage();
+        expect(w.findComponent(ListFilters).exists()).toBe(false);
+        get.mockClear();
+
+        await router.push({ path: '/', query: { mode: 'list', state: 'DRAFT' } });
+        await flushPromises();
+
+        expect(w.findComponent(PostList).exists()).toBe(true);
+        expect(w.findComponent(StateFilter).props('modelValue')).toBe('DRAFT');
+        expect(postsCalls()).toHaveLength(1);
+        expect(postsCalls()[0][1].params.state).toBe('DRAFT');
+
+        await router.push({ path: '/', query: { mode: 'list', state: 'DRAFT', q: 'launch', provider: 'x' } });
+        await flushPromises();
+
+        expect(w.findComponent(ListFilters).props('modelValue')).toMatchObject({ q: 'launch', providers: ['x'] });
+
+        router.back();
+        await flushPromises();
+
+        expect(w.findComponent(ListFilters).props('modelValue')).toMatchObject({ q: '', providers: [] });
+    });
+
+    it('applies a reset at once, not after the search debounce, even when the tab is already "all"', async () => {
+        vi.useFakeTimers();
+
+        try {
+            const { w, router } = await mountPage({ mode: 'list', q: 'launch' });
+            get.mockClear();
+
+            w.findComponent(ListFilters).vm.$emit('reset');
+            await flushPromises();
+
+            expect(router.currentRoute.value.query).toEqual({ mode: 'list' });
+            expect(postsCalls()).toHaveLength(1);
+            expect(postsCalls()[0][1].params.q).toBeUndefined();
+        } finally {
+            vi.useRealTimers();
+        }
+    });
+});
+

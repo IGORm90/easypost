@@ -2,7 +2,8 @@
 
 namespace App\Services\Posts;
 
-use App\Enums\PostState;
+use App\Enums\PostListSort;
+use App\Models\Integration;
 use App\Models\PostGroup;
 use App\Models\Tag;
 use Carbon\CarbonInterface;
@@ -85,37 +86,41 @@ class CalendarService
      * Block 2's list view: a page of groups instead of a date range, and
      * a lighter row shape (see PostGroupListResource).
      *
-     * ORDERING. `publish_date DESC` is not a total order here, and rows
-     * tied on it are the normal case rather than a corner case —
-     * PostGroupService stamps `now()` on every group published
-     * immediately and on every dateless draft. PostgreSQL may return
-     * tied rows in either order per query, so a LIMIT/OFFSET boundary
-     * falling inside a tie shows one group twice and hides another
-     * entirely. `id` (a ULID: unique, and monotonic by creation time)
-     * breaks every tie, which is what makes paging through this endpoint
-     * stable rather than merely usually-correct.
+     * ORDERING. Rows tied on the sort key are the normal case rather than
+     * a corner case — PostGroupService stamps `now()` on every group
+     * published immediately and on every dateless draft. PostgreSQL may
+     * return tied rows in either order per query, so a LIMIT/OFFSET
+     * boundary falling inside a tie shows one group twice and hides
+     * another entirely. `id` (a ULID: unique, and monotonic by creation
+     * time) breaks every tie, which is what makes paging through this
+     * endpoint stable rather than merely usually-correct.
      *
-     * NULLS. `publish_date` is nullable, and PostgreSQL puts NULLs FIRST
-     * on a DESC sort — so a group that somehow lost its date would head
-     * a newest-first list. `nulls last` is spelled out rather than left
-     * to the default: in practice PostGroupService always fills the
-     * column in, and a list whose first row is the one broken record is
-     * a bad way to discover that it did not.
+     * ONE DATE. The period filter and `publish_at_*` both read
+     * `COALESCE(publish_date, updated_at)`: a dateless draft is dated by
+     * its last edit. Reading two different dates would let "last 30 days,
+     * oldest first" disagree with itself. The COALESCE also settles the
+     * NULLs question — PostgreSQL would otherwise put a NULL date FIRST
+     * on a DESC sort and let one broken record head the list.
      *
-     * @param  list<string>  $tagIds
+     * CHANNEL, NETWORK AND TEXT FILTERS match a group when ANY of its
+     * posts does, like the customer filter. They go through `posts`, whose
+     * global scope keeps them inside the tenant: another organization's
+     * channel id matches nothing. The network filter looks at soft-deleted
+     * channels too — a disconnected channel's old posts are still posts.
+     *
      * @return LengthAwarePaginator<int, PostGroup>
      */
-    public function list(?PostState $state, ?string $customer, array $tagIds, int $perPage): LengthAwarePaginator
+    public function list(PostListFilters $filters, int $perPage): LengthAwarePaginator
     {
         $query = PostGroup::query()
             ->with(['posts.integration' => fn ($query) => $query->withTrashed(), 'tags'])
             ->withCount('comments');
 
-        if ($state !== null) {
-            $query->where('state', $state->value);
+        if ($filters->state !== null) {
+            $query->where('state', $filters->state->value);
         }
 
-        if (! $this->applyFilters($query, $customer, $tagIds)) {
+        if (! $this->applyFilters($query, $filters->customer, $filters->tagIds)) {
             // Same rule as forRange(): a tag id that resolves to nothing
             // in this organization must yield an empty result, never one
             // with the filter silently dropped. A false predicate rather
@@ -124,9 +129,45 @@ class CalendarService
             $query->whereRaw('false');
         }
 
+        if ($filters->integrationIds !== []) {
+            $query->whereHas('posts', fn ($q) => $q->whereIn('integration_id', $filters->integrationIds));
+        }
+
+        if ($filters->providers !== []) {
+            // Through the id, not `posts.integration`: that relation would
+            // drop soft-deleted channels, and their old posts still count.
+            // Integration::query() carries the tenant scope all the same.
+            $channelIds = Integration::query()->withTrashed()->whereIn('provider_identifier', $filters->providers)->select('id');
+
+            $query->whereHas('posts', fn ($q) => $q->whereIn('integration_id', $channelIds));
+        }
+
+        $date = 'coalesce(post_groups.publish_date, post_groups.updated_at)';
+
+        if ($filters->from !== null) {
+            $query->whereRaw("{$date} >= ?", [$filters->from]);
+        }
+
+        if ($filters->to !== null) {
+            $query->whereRaw("{$date} <= ?", [$filters->to]);
+        }
+
+        if ($filters->search !== null) {
+            // Segments hold HTML, so match the text only: stripping the
+            // tags keeps a search for "strong" from finding every bold
+            // word. `\`, `%` and `_` are escaped so they are literals.
+            $needle = '%'.addcslashes($filters->search, '\\%_').'%';
+            $query->whereHas('posts', fn ($q) => $q->whereRaw("regexp_replace(posts.content, '<[^>]*>', '', 'g') ilike ?", [$needle]));
+        }
+
+        match ($filters->sort) {
+            PostListSort::PUBLISH_AT_DESC => $query->orderByRaw("{$date} desc"),
+            PostListSort::PUBLISH_AT_ASC => $query->orderByRaw("{$date} asc"),
+            PostListSort::UPDATED_AT_DESC => $query->orderByDesc('post_groups.updated_at'),
+        };
+
         return $query
-            ->orderByRaw('publish_date desc nulls last')
-            ->orderByDesc('id')
+            ->orderByDesc('post_groups.id')
             ->paginate($perPage)
             ->withQueryString();
     }

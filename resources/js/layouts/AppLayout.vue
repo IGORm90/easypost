@@ -29,11 +29,14 @@ const route = useRoute();
  * "reachable from both menus" assertion still reads the same list.
  */
 const MAIN_ITEMS = [
-    { name: 'home', label: 'calendar.title', icon: 'M3 5h18v16H3zM3 10h18M8 3v4M16 3v4' },
-    { name: 'channels', label: 'nav.channels', icon: 'M6 14.5a2.5 2.5 0 100-5 2.5 2.5 0 000 5zM18 8.5a2.5 2.5 0 100-5 2.5 2.5 0 000 5zM18 20.5a2.5 2.5 0 100-5 2.5 2.5 0 000 5zM8.2 11l7.6-4M8.2 13l7.6 4' },
-    { name: 'queue', label: 'nav.queue', icon: 'M4 6h16M4 12h16M4 18h10' },
-    { name: 'media', label: 'nav.media', icon: 'M3 4h18v16H3zM21 16l-5-5-9 9M9 12a2 2 0 100-4 2 2 0 000 4z' },
-    { name: 'workspaces', label: 'nav.workspaces', icon: 'M3 3h7v7H3zM14 3h7v7h-7zM3 14h7v7H3zM14 14h7v7h-7z' },
+    { key: 'home', name: 'home', label: 'calendar.title', icon: 'M3 5h18v16H3zM3 10h18M8 3v4M16 3v4' },
+    // A shortcut into the calendar's list, not a screen: same route as the
+    // item above, told apart by its query — see `isMainItemActive()`.
+    { key: 'drafts', name: 'home', query: { mode: 'list', state: 'DRAFT' }, label: 'nav.drafts', icon: 'M14 3H6a1 1 0 00-1 1v16a1 1 0 001 1h12a1 1 0 001-1V8zM14 3v5h5M9 13h6M9 17h4' },
+    { key: 'channels', name: 'channels', label: 'nav.channels', icon: 'M6 14.5a2.5 2.5 0 100-5 2.5 2.5 0 000 5zM18 8.5a2.5 2.5 0 100-5 2.5 2.5 0 000 5zM18 20.5a2.5 2.5 0 100-5 2.5 2.5 0 000 5zM8.2 11l7.6-4M8.2 13l7.6 4' },
+    { key: 'queue', name: 'queue', label: 'nav.queue', icon: 'M4 6h16M4 12h16M4 18h10' },
+    { key: 'media', name: 'media', label: 'nav.media', icon: 'M3 4h18v16H3zM21 16l-5-5-9 9M9 12a2 2 0 100-4 2 2 0 000 4z' },
+    { key: 'workspaces', name: 'workspaces', label: 'nav.workspaces', icon: 'M3 3h7v7H3zM14 3h7v7h-7zM3 14h7v7H3zM14 14h7v7h-7z' },
 ] as const;
 
 const SETTINGS_ITEMS = [
@@ -69,6 +72,32 @@ const GROUP_HEADING_CLASS = 'mt-5 mb-1 px-2.5 text-[11px] font-semibold uppercas
 
 function isActive(name: string): boolean {
     return route.meta?.navSection === name;
+}
+
+/**
+ * «Calendar» and «Drafts» are one route. vue-router's own active class
+ * ignores the query, so both would light up on the draft list; the two
+ * are decided here instead, from the query, and the router's class is
+ * switched off for them (`mainActiveClass()`).
+ */
+function onDraftList(): boolean {
+    return route.name === 'home' && route.query?.mode === 'list' && route.query?.state === 'DRAFT';
+}
+
+function isMainItemActive(item: (typeof MAIN_ITEMS)[number]): boolean {
+    if (item.key === 'drafts') {
+        return onDraftList();
+    }
+
+    if (item.key === 'home') {
+        return route.name === 'home' && !onDraftList();
+    }
+
+    return isActive(item.name);
+}
+
+function mainActiveClass(item: (typeof MAIN_ITEMS)[number]): string {
+    return item.name === 'home' ? '' : NAV_ACTIVE_CLASS;
 }
 
 const mobileNavOpen = ref(false);
@@ -124,10 +153,10 @@ const initials = computed(() =>
                 </router-link>
                 <router-link
                     v-for="item in MAIN_ITEMS"
-                    :key="item.name"
-                    :to="{ name: item.name }"
-                    :class="[NAV_LINK_CLASS, isActive(item.name) ? NAV_ACTIVE_CLASS : '']"
-                    :active-class="NAV_ACTIVE_CLASS"
+                    :key="item.key"
+                    :to="{ name: item.name, query: 'query' in item ? item.query : undefined }"
+                    :class="[NAV_LINK_CLASS, isMainItemActive(item) ? NAV_ACTIVE_CLASS : '']"
+                    :active-class="mainActiveClass(item)"
                 >
                     <svg class="h-4 w-4 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path :d="item.icon" /></svg>
                     {{ t(item.label) }}
@@ -219,10 +248,10 @@ const initials = computed(() =>
                     </router-link>
                     <router-link
                         v-for="item in MAIN_ITEMS"
-                        :key="item.name"
-                        :to="{ name: item.name }"
-                        :class="[NAV_LINK_CLASS, isActive(item.name) ? NAV_ACTIVE_CLASS : '']"
-                        :active-class="NAV_ACTIVE_CLASS" @click="mobileNavOpen = false"
+                        :key="item.key"
+                        :to="{ name: item.name, query: 'query' in item ? item.query : undefined }"
+                        :class="[NAV_LINK_CLASS, isMainItemActive(item) ? NAV_ACTIVE_CLASS : '']"
+                        :active-class="mainActiveClass(item)" @click="mobileNavOpen = false"
                     >
                         <svg class="h-4 w-4 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path :d="item.icon" /></svg>
                         {{ t(item.label) }}
