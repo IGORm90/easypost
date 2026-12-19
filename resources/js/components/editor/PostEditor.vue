@@ -19,6 +19,7 @@ import { mergeCapabilities } from './mergeCapabilities';
 import { useIntegrationsStore, type ProviderCapabilities, type ProviderPostSettingField } from '../../stores/integrations';
 import { useAuthStore } from '../../stores/auth';
 import { useNoticeStore } from '../../stores/notice';
+import { usePreferencesStore } from '../../stores/preferences';
 import { api } from '../../api/client';
 import type { CalendarTag } from '../../stores/posts';
 import { SIGNATURE_SEPARATOR, useEditorSession, type SaveOutcome } from '../../composables/useEditorSession';
@@ -68,6 +69,7 @@ const { t, locale } = useI18n();
 const integrations = useIntegrationsStore();
 const auth = useAuthStore();
 const notice = useNoticeStore();
+const preferences = usePreferencesStore();
 
 // Same source CalendarGrid.vue renders in — see zonedDateTime.ts for why
 // the publication card must convert against this and never the OS zone.
@@ -343,14 +345,64 @@ const dirty = computed(() => openedAs.value !== null && composition.value !== op
 
 watch(dirty, (value) => emit('dirty', value));
 
+// --- Remembered channels ----------------------------------------------------
+//
+// Only a brand-new post uses them: an existing post's channels come from the
+// post, and a duplicate arrives as an existing post. So the switch is offered
+// there and nowhere else, and the selection is written down only when a new
+// post is actually saved — never on a click, never from an abandoned editor.
+
+const remembered = computed(() => preferences.rememberedChannels);
+const isNewPost = computed(() => props.groupId === null);
+/** `undefined` hides the switch in the picker: there is nothing to remember on an existing post. */
+const rememberSwitch = computed(() => (isNewPost.value ? remembered.value.enabled : undefined));
+/** How many remembered channels no longer exist — said once, quietly, instead of dropping them without a word. */
+const droppedRemembered = ref(0);
+
+/**
+ * Preselects the remembered channels on a new post that came with none.
+ * Only a channel that is gone is dropped; a merely disabled one stays, as it
+ * would if picked by hand (ChannelPicker allows it). Runs before `openedAs` is
+ * taken, so the preselection is not an unsaved change.
+ */
+function applyRememberedChannels(): void {
+    droppedRemembered.value = 0;
+
+    // A failed load leaves the channel list empty, and everything would then look "gone".
+    if (!isNewPost.value || networkError.value || selectedChannelIds.value.length > 0 || !remembered.value.enabled) {
+        return;
+    }
+
+    const live = remembered.value.integration_ids.filter((id) => integrationById(id) !== undefined);
+    droppedRemembered.value = remembered.value.integration_ids.length - live.length;
+
+    if (live.length > 0) {
+        setChannels(live);
+    }
+}
+
+function onRememberSwitch(enabled: boolean): void {
+    // Off empties the list (the server does the same), so an old selection cannot come back with the switch.
+    void preferences.set('editor.remembered_channels', { enabled, integration_ids: enabled ? remembered.value.integration_ids : [] });
+}
+
+function rememberSelection(): void {
+    if (isNewPost.value && remembered.value.enabled) {
+        void preferences.set('editor.remembered_channels', { enabled: true, integration_ids: selectedChannelIds.value.slice(0, 100) });
+    }
+}
+
 async function init(): Promise<void> {
     shareOpen.value = false;
     openPanel.value = null;
     variationFocus.value = null;
     openedAs.value = null;
 
-    await session.open(() => Promise.all([integrations.fetch(), integrations.fetchProviders(), fetchSets(), fetchSignatures(), fetchTags()]));
+    await session.open(() =>
+        Promise.all([integrations.fetch(), integrations.fetchProviders(), fetchSets(), fetchSignatures(), fetchTags(), preferences.fetch()]),
+    );
 
+    applyRememberedChannels();
     openedAs.value = composition.value;
 
     if (session.groupState.value === 'PUBLISHED') {
@@ -379,6 +431,7 @@ const scheduleNotice = computed(() => (locked.value ? t('editor.lockedRetry') : 
 /** `saved` is the only outcome that ends the session; every other one is already on screen via the session's state. */
 function onOutcome(outcome: SaveOutcome): void {
     if (outcome === 'saved') {
+        rememberSelection();
         announceQueuedSlot();
         emit('saved');
     }
@@ -479,9 +532,14 @@ const previewSegmentsForActive = computed(() =>
                         :integrations="integrations.list"
                         :providers="integrations.providers"
                         :sets="sets"
+                        :remember="rememberSwitch"
                         @update:model-value="setChannels"
+                        @update:remember="onRememberSwitch"
                         @save-set="saveSet"
                     />
+                    <Toast v-if="droppedRemembered > 0" data-test="remembered-dropped" variant="muted" class="mt-3" @dismiss="droppedRemembered = 0">
+                        {{ t('editor.remember.dropped', { count: droppedRemembered }) }}
+                    </Toast>
                 </section>
 
                 <p v-if="selectedChannelIds.length === 0" class="text-sm text-muted">{{ t('editor.pickChannel') }}</p>
@@ -656,7 +714,9 @@ const previewSegmentsForActive = computed(() =>
                         :timezone="timezone"
                         :notice="scheduleNotice"
                         :repeat="repeat"
+                        :preferred-mode="preferences.scheduleMode"
                         @update:repeat="repeat = $event"
+                        @mode-chosen="preferences.set('editor.schedule_mode', $event)"
                         @save-draft="requestSave('draft')"
                         @save-schedule="requestSave('schedule')"
                         @save-now="requestSave('now')"

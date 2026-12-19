@@ -160,3 +160,39 @@ describe('avatar toggles', () => {
         expect(link.text()).toBe(en.editor.picker.connect);
     });
 });
+
+describe('remember switch', () => {
+    function mountWith(remember?: boolean) {
+        return mount(ChannelPicker, {
+            props: {
+                integrations: [integration('i-1', 'First')],
+                providers: PROVIDERS,
+                sets: [],
+                modelValue: [],
+                ...(remember === undefined ? {} : { remember }),
+            },
+        });
+    }
+
+    it('is not shown unless the editor says the selection can be remembered (a new post)', () => {
+        expect(mountWith().find('[data-test="remember-channels"]').exists()).toBe(false);
+    });
+
+    it('shows the current state with a real label', () => {
+        const off = mountWith(false).get('[data-test="remember-channels"]');
+        const on = mountWith(true).get('[data-test="remember-channels"]');
+
+        expect((off.element as HTMLInputElement).checked).toBe(false);
+        expect((on.element as HTMLInputElement).checked).toBe(true);
+        expect(mountWith(false).get('label[for="remember-channels"]').text()).toBe(en.editor.remember.label);
+    });
+
+    it('reports a flip, and does not change the selection itself', async () => {
+        const w = mountWith(false);
+
+        await w.get('[data-test="remember-channels"]').setValue(true);
+
+        expect(w.emitted('update:remember')).toEqual([[true]]);
+        expect(w.emitted('update:modelValue')).toBeUndefined();
+    });
+});

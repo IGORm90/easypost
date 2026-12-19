@@ -24,14 +24,25 @@ import type { SetDto } from './types';
  * the parent — which already owns the `sets` list it passes back in —
  * makes the request.
  */
-const props = defineProps<{
+const props = withDefaults(defineProps<{
     integrations: Integration[];
     providers: Provider[];
     sets: SetDto[];
     modelValue: string[];
-}>();
+    /**
+     * Whether the next new post should start with this selection. `undefined` hides the
+     * switch: only a brand-new post can be remembered, and for an existing one the channels
+     * come from the post, not from a preference. The picker only shows the state and
+     * reports a flip — the editor owns the preference, like it owns the sets request.
+     */
+    remember?: boolean;
+}>(), {
+    // Vue turns an absent Boolean prop into `false`, which would show the switch
+    // as "off" on a post that cannot be remembered; `undefined` is "not offered".
+    remember: undefined,
+});
 
-const emit = defineEmits<{ 'update:modelValue': [string[]]; 'save-set': [string] }>();
+const emit = defineEmits<{ 'update:modelValue': [string[]]; 'save-set': [string]; 'update:remember': [boolean] }>();
 
 const { t } = useI18n();
 
@@ -142,6 +153,21 @@ function submitSetName(): void {
         </form>
 
         <p v-if="integrations.length === 0" class="text-sm text-muted">{{ t('editor.picker.empty') }}</p>
+
+        <div v-if="remember !== undefined" class="flex flex-wrap items-center gap-x-2 gap-y-1">
+            <input
+                id="remember-channels"
+                data-test="remember-channels"
+                type="checkbox"
+                role="switch"
+                class="h-4 w-4 accent-primary"
+                aria-describedby="remember-channels-hint"
+                :checked="remember"
+                @change="emit('update:remember', ($event.target as HTMLInputElement).checked)"
+            />
+            <label for="remember-channels" class="text-xs font-medium text-text">{{ t('editor.remember.label') }}</label>
+            <span id="remember-channels-hint" class="text-xs text-muted">{{ t('editor.remember.hint') }}</span>
+        </div>
 
         <div class="flex flex-wrap gap-x-5 gap-y-3">
             <button

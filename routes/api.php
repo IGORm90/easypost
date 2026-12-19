@@ -21,6 +21,7 @@ use App\Http\Controllers\Api\QueueController;
 use App\Http\Controllers\Api\SetController;
 use App\Http\Controllers\Api\SignatureController;
 use App\Http\Controllers\Api\TagController;
+use App\Http\Controllers\Api\UserPreferenceController;
 use Illuminate\Support\Facades\Route;
 
 // GET /api/auth/oauth/{driver}/{redirect,callback} are deliberately *not*
@@ -113,6 +114,16 @@ Route::middleware('auth:sanctum')->group(function () {
     Route::put('profile/timezone', [ProfileController::class, 'updateTimezone']);
     Route::post('profile/api-key/rotate', [ProfileController::class, 'rotateApiKey'])
         ->middleware('deny_while_impersonating');
+
+    // What the app remembers about the person (block 5). Behind
+    // `organization` because organization-scoped keys need the current
+    // workspace. Writing is closed to an impersonated session: an operator
+    // looking around must not change the real person's settings.
+    Route::middleware('organization')->prefix('me/preferences')->group(function () {
+        Route::get('', [UserPreferenceController::class, 'index']);
+        Route::put('{key}', [UserPreferenceController::class, 'update'])
+            ->middleware(['deny_while_impersonating', 'throttle:60,1']);
+    });
 
     // `stop` (a literal path segment) is registered before `{user}` (a
     // wildcard) deliberately: Laravel matches routes in registration

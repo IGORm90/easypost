@@ -237,3 +237,53 @@ describe('quick times', () => {
         expect(wrapper.find('[data-test="time-preset"]').exists()).toBe(false);
     });
 });
+
+describe('remembered mode', () => {
+    it('opens on the queue when that is the mode the person used last, and asks for the slot at once', async () => {
+        get.mockResolvedValueOnce({ data: { publish_date: '2026-08-20T09:00:00.000Z' } });
+        const wrapper = mountCard({ preferredMode: 'queue' });
+        await flushPromises();
+
+        expect(mode(wrapper, en.editor.publish.modeQueue).attributes('aria-pressed')).toBe('true');
+        expect(get).toHaveBeenCalledWith('/posts/find-slot', { params: { integration_id: ['int-1'], count: 1 } });
+    });
+
+    it('opens on «pick a time» when the post already has a date, whatever was used last', () => {
+        const wrapper = mountCard({ preferredMode: 'queue', modelValue: '2026-08-20T09:00:00.000Z' });
+
+        expect(mode(wrapper, en.editor.publish.modeSchedule).attributes('aria-pressed')).toBe('true');
+        expect(get).not.toHaveBeenCalled();
+    });
+
+    it('opens on «pick a time» when nothing is remembered', () => {
+        const wrapper = mountCard();
+
+        expect(mode(wrapper, en.editor.publish.modeSchedule).attributes('aria-pressed')).toBe('true');
+    });
+
+    it('reports the mode the person chooses, so it can be remembered', async () => {
+        get.mockResolvedValue({ data: { publish_date: '2026-08-20T09:00:00.000Z' } });
+        const wrapper = mountCard();
+
+        await mode(wrapper, en.editor.publish.modeQueue).trigger('click');
+        await mode(wrapper, en.editor.publish.modeSchedule).trigger('click');
+
+        expect(wrapper.emitted('mode-chosen')).toEqual([['queue'], ['at']]);
+    });
+
+    it('never remembers «now»: it is the one mode that cannot be taken back', async () => {
+        const wrapper = mountCard();
+
+        await mode(wrapper, en.editor.publish.modeNow).trigger('click');
+
+        expect(wrapper.emitted('mode-chosen')).toBeUndefined();
+    });
+
+    it('does not report the mode it opened on', async () => {
+        get.mockResolvedValueOnce({ data: { publish_date: '2026-08-20T09:00:00.000Z' } });
+        const wrapper = mountCard({ preferredMode: 'queue' });
+        await flushPromises();
+
+        expect(wrapper.emitted('mode-chosen')).toBeUndefined();
+    });
+});

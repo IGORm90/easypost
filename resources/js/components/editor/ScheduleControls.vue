@@ -38,6 +38,13 @@ const props = defineProps<{
     notice?: string | null;
     /** Block 4: the post's recurrence rule. Repeating IS part of scheduling, which is why it lives in this component rather than beside it. */
     repeat: RepeatRule;
+    /**
+     * The mode the person used last (`user_preferences`), which the card opens on. It is a
+     * default, never an order: a post that already has a date opens on «pick a time», because
+     * showing a queue hint over a date the user chose would hide that date. This component
+     * stays store-less — the editor owns the preference and hands it in.
+     */
+    preferredMode?: 'at' | 'queue';
 }>();
 
 const emit = defineEmits<{
@@ -45,6 +52,8 @@ const emit = defineEmits<{
     'update:repeat': [RepeatRule];
     /** «В очередь»: the nearest slot this card shows as a hint (`null` = unknown or none). The editor keeps it to tell, after saving, whether the server's slot is the one the user saw. */
     'update:queueHint': [string | null];
+    /** The person picked «pick a time» (`at`) or «queue» by hand. «Now» is never reported: it is not something to remember. */
+    'mode-chosen': ['at' | 'queue'];
     'save-draft': [];
     'save-schedule': [];
     'save-now': [];
@@ -60,7 +69,16 @@ const MODE_LABEL: Record<PublishMode, string> = {
     queue: 'editor.publish.modeQueue',
 };
 
-const mode = ref<PublishMode>('schedule');
+const mode = ref<PublishMode>(props.preferredMode === 'queue' && props.modelValue === null ? 'queue' : 'schedule');
+
+/** A click, as opposed to the mode the card opened on — only a click is worth remembering. */
+function chooseMode(option: PublishMode): void {
+    mode.value = option;
+
+    if (option !== 'now') {
+        emit('mode-chosen', option === 'queue' ? 'queue' : 'at');
+    }
+}
 
 /**
  * With one channel there is nothing to choose: the slot is that channel's.
@@ -159,7 +177,9 @@ watch(
             void loadQueueHint();
         }
     },
-    { deep: true },
+    // `immediate`: the card can open already in queue mode (the remembered one),
+    // and then there is no change for the watcher to see.
+    { deep: true, immediate: true },
 );
 
 const queueHintLabel = computed(() => {
@@ -286,7 +306,7 @@ async function findSlot(): Promise<void> {
                 class="border-l border-border-strong py-2 text-[13px] transition first:border-l-0 focus:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-primary"
                 :class="mode === option ? 'bg-surface-2 font-semibold text-text' : 'bg-surface text-muted hover:text-text'"
                 :aria-pressed="mode === option"
-                @click="mode = option"
+                @click="chooseMode(option)"
             >
                 {{ t(MODE_LABEL[option]) }}
             </button>

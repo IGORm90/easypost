@@ -107,6 +107,8 @@ function groupApi(overrides: Partial<PostGroupApi> = {}): PostGroupApi {
 }
 
 let groupFixtures: Record<string, PostGroupApi> = {};
+/** What `GET /me/preferences` answers; a spec sets the keys it cares about. */
+let preferenceFixture: Record<string, unknown> = {};
 
 beforeEach(() => {
     setActivePinia(createPinia());
@@ -114,11 +116,20 @@ beforeEach(() => {
     post.mockReset();
     put.mockReset();
     groupFixtures = { 'group-b': groupApi() };
+    preferenceFixture = {
+        'editor.remembered_channels': { enabled: false, integration_ids: [] },
+        'editor.schedule_mode': 'at',
+    };
+    // A write answers with the value it was given, the way the server does when it has nothing to normalise.
+    put.mockImplementation((url: string, body: { value: unknown }) =>
+        url.startsWith('/me/preferences/') ? Promise.resolve({ data: { key: url.replace('/me/preferences/', ''), value: body.value } }) : Promise.reject(new Error(`unexpected PUT ${url}`)),
+    );
 
     get.mockImplementation((url: string) => {
         if (url === '/integrations') return Promise.resolve({ data: [bluesky()] });
         if (url === '/providers') return Promise.resolve({ data: [blueskyProvider()] });
         if (url === '/sets') return Promise.resolve({ data: [] });
+        if (url === '/me/preferences') return Promise.resolve({ data: preferenceFixture });
         // «В очередь»: the nearest-slot hint the schedule card asks for.
         if (url === '/posts/find-slot') return Promise.resolve({ data: { publish_date: '2026-08-20T09:00:00+00:00' } });
         if (url === '/signatures') return Promise.resolve({ data: [] });
@@ -1033,4 +1044,176 @@ it('shows no such banner when nothing has gone out', async () => {
     await flushPromises();
 
     expect(w.find('[data-test="partly-published"]').exists()).toBe(false);
+});
+
+
+describe('remembered channels', () => {
+    const KEY = 'editor.remembered_channels';
+
+    function remember(enabled: boolean, ids: string[]) {
+        preferenceFixture[KEY] = { enabled, integration_ids: ids };
+    }
+
+    const toggle = (w: Awaited<ReturnType<typeof mountReady>>) => w.get('[data-test="channel-toggle"]');
+    const dropped = (w: Awaited<ReturnType<typeof mountReady>>) => w.find('[data-test="remembered-dropped"]');
+    const rememberedWrites = () => put.mock.calls.filter(([url]) => url === `/me/preferences/${KEY}`);
+
+    it('starts a new post with the channels it was asked to remember, without calling that an unsaved change', async () => {
+        remember(true, ['int-1']);
+        const w = await mountReady();
+
+        expect(toggle(w).attributes('aria-pressed')).toBe('true');
+        expect(w.emitted('dirty')).toBeUndefined();
+        expect(dropped(w).exists()).toBe(false);
+    });
+
+    it('starts with nothing picked when remembering is off, even if a list is stored', async () => {
+        remember(false, ['int-1']);
+        const w = await mountReady();
+
+        expect(toggle(w).attributes('aria-pressed')).toBe('false');
+    });
+
+    it('drops a remembered channel that no longer exists and says how many', async () => {
+        remember(true, ['int-1', 'int-gone', 'int-gone-too']);
+        const w = await mountReady();
+
+        expect(toggle(w).attributes('aria-pressed')).toBe('true');
+        expect(dropped(w).text()).toContain(en.editor.remember.dropped.replace('{count}', '2'));
+    });
+
+    it('says so when every remembered channel is gone, and picks nothing', async () => {
+        remember(true, ['int-gone']);
+        const w = await mountReady();
+
+        expect(toggle(w).attributes('aria-pressed')).toBe('false');
+        expect(dropped(w).exists()).toBe(true);
+    });
+
+    it('keeps a channel that is only disabled — disabling pauses automatic scheduling, not composing', async () => {
+        remember(true, ['int-1']);
+        get.mockImplementation((url: string) =>
+            url === '/integrations'
+                ? Promise.resolve({ data: [{ ...bluesky(), disabled: true }] })
+                : url === '/me/preferences'
+                  ? Promise.resolve({ data: preferenceFixture })
+                  : url === '/providers'
+                    ? Promise.resolve({ data: [blueskyProvider()] })
+                    : Promise.resolve({ data: [] }),
+        );
+        const w = await mountReady();
+
+        expect(toggle(w).attributes('aria-pressed')).toBe('true');
+        expect(dropped(w).exists()).toBe(false);
+    });
+
+    it('leaves an existing post alone: its channels come from the post, and there is no switch', async () => {
+        remember(true, ['int-1']);
+        groupFixtures['group-b'] = groupApi({ posts: [] });
+        const w = mount(PostEditor, { props: { groupId: 'group-b' }, global: { stubs: { teleport: true } } });
+        await flushPromises();
+
+        expect(w.find('[data-test="remember-channels"]').exists()).toBe(false);
+        expect(w.find('[data-test="channel-toggle"]').attributes('aria-pressed')).toBe('false');
+    });
+
+    it('offers the switch on a new post, off by default', async () => {
+        const w = await mountReady();
+
+        expect((w.get('[data-test="remember-channels"]').element as HTMLInputElement).checked).toBe(false);
+    });
+
+    it('turning it on stores the switch; turning it off empties the list', async () => {
+        remember(true, ['int-1']);
+        const w = await mountReady();
+
+        await w.get('[data-test="remember-channels"]').setValue(false);
+        await flushPromises();
+        expect(rememberedWrites().at(-1)).toEqual([`/me/preferences/${KEY}`, { value: { enabled: false, integration_ids: [] } }]);
+
+        await w.get('[data-test="remember-channels"]').setValue(true);
+        await flushPromises();
+        expect(rememberedWrites().at(-1)?.[1]).toEqual({ value: { enabled: true, integration_ids: [] } });
+    });
+
+    it('writes the selection down when a new post is saved', async () => {
+        remember(true, []);
+        const w = await mountReady();
+        await selectChannelAndType(w, 'hello');
+        post.mockResolvedValueOnce({ data: { id: 'group-1' } });
+
+        await w.get('[data-test="save-draft"]').trigger('click');
+        await flushPromises();
+
+        expect(rememberedWrites().at(-1)?.[1]).toEqual({ value: { enabled: true, integration_ids: ['int-1'] } });
+    });
+
+    it('writes nothing when remembering is off', async () => {
+        const w = await mountReady();
+        await selectChannelAndType(w, 'hello');
+        post.mockResolvedValueOnce({ data: { id: 'group-1' } });
+
+        await w.get('[data-test="save-draft"]').trigger('click');
+        await flushPromises();
+
+        expect(rememberedWrites()).toHaveLength(0);
+    });
+
+    it('writes nothing when a save fails, so a post that was not saved cannot change what is remembered', async () => {
+        remember(true, []);
+        const w = await mountReady();
+        await selectChannelAndType(w, 'hello');
+        post.mockRejectedValueOnce(axiosError(422, { errors: {} }));
+
+        await w.get('[data-test="save-draft"]').trigger('click');
+        await flushPromises();
+
+        expect(rememberedWrites()).toHaveLength(0);
+    });
+
+    it('writes nothing when an existing post is saved', async () => {
+        remember(true, ['int-1']);
+        const w = mount(PostEditor, { props: { groupId: 'group-b' }, global: { stubs: { teleport: true } } });
+        await flushPromises();
+        put.mockClear();
+        put.mockResolvedValue({ data: {} });
+
+        await w.get('[data-test="save-draft"]').trigger('click');
+        await flushPromises();
+
+        expect(rememberedWrites()).toHaveLength(0);
+    });
+});
+
+describe('remembered scheduling mode', () => {
+    const KEY = 'editor.schedule_mode';
+    const modeWrites = () => put.mock.calls.filter(([url]) => url === `/me/preferences/${KEY}`);
+
+    it('opens a new post on the queue when that was the last mode', async () => {
+        preferenceFixture[KEY] = 'queue';
+        const w = await mountReady();
+        await selectChannelAndType(w, 'hello');
+
+        const pressed = w.get('[data-test="publish-mode"]').findAll('button').find((b) => b.attributes('aria-pressed') === 'true');
+        expect(pressed!.text()).toBe(en.editor.publish.modeQueue);
+    });
+
+    it('remembers the mode chosen by hand', async () => {
+        const w = await mountReady();
+        await selectChannelAndType(w, 'hello');
+
+        await chooseMode(w, en.editor.publish.modeQueue);
+        await flushPromises();
+
+        expect(modeWrites().at(-1)?.[1]).toEqual({ value: 'queue' });
+    });
+
+    it('does not write a mode just because the editor opened', async () => {
+        preferenceFixture[KEY] = 'queue';
+        const w = await mountReady();
+        await selectChannelAndType(w, 'hello');
+        await flushPromises();
+
+        expect(modeWrites()).toHaveLength(0);
+    });
 });

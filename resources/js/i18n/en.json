@@ -706,7 +706,12 @@
       "signatureHint": "Goes at the end of the last message. A different one for a single channel is set under \"Texts per channel\"."
     },
     "leaveConfirm": "The post is not saved. Leave and lose the changes?",
-    "partlyPublished": "Published to {released} of {total} channels. The rest can still change; saving now creates the post as a new one."
+    "partlyPublished": "Published to {released} of {total} channels. The rest can still change; saving now creates the post as a new one.",
+    "remember": {
+      "label": "Remember my selection",
+      "hint": "The next new post starts with these channels.",
+      "dropped": "Saved channels that are no longer available: {count}"
+    }
   },
   "preview": {
     "title": "Preview",
