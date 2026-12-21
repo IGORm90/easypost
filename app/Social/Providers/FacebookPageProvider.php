@@ -17,6 +17,7 @@ use App\Social\Exceptions\ProviderException;
 use App\Social\Exceptions\ProviderPermanentException;
 use Carbon\CarbonImmutable;
 use Illuminate\Http\Client\Response;
+use Illuminate\Support\Facades\Log;
 
 /**
  * Facebook Page adapter. OAuth 2.0 against ONE Meta app registered by
@@ -301,6 +302,8 @@ class FacebookPageProvider implements ReportsConfiguration, RequiresChannelSelec
     private function publishablePages(string $userToken): array
     {
         $pages = [];
+        $skipped = [];
+        $returned = 0;
         $after = null;
 
         for ($requests = 0; $requests < self::ACCOUNTS_MAX_PAGES; $requests++) {
@@ -317,11 +320,27 @@ class FacebookPageProvider implements ReportsConfiguration, RequiresChannelSelec
             $data = $body['data'] ?? [];
 
             foreach (is_array($data) ? $data : [] as $page) {
-                if (! is_array($page)
-                    || ! is_string($page['id'] ?? null)
-                    || ! is_string($page['name'] ?? null)
-                    || ! is_string($page['access_token'] ?? null)
-                    || ! in_array(self::PUBLISH_TASK, is_array($page['tasks'] ?? null) ? $page['tasks'] : [], true)) {
+                if (! is_array($page)) {
+                    continue;
+                }
+
+                $returned++;
+                $tasks = is_array($page['tasks'] ?? null) ? $page['tasks'] : [];
+
+                // The reason is recorded because "no channels" is otherwise
+                // indistinguishable between "the user ticked no page", "the
+                // role cannot publish" and "Meta omitted a field".
+                $reason = match (true) {
+                    ! is_string($page['id'] ?? null) || ! is_string($page['name'] ?? null) => 'missing_id_or_name',
+                    ! is_string($page['access_token'] ?? null) => 'missing_access_token',
+                    ! in_array(self::PUBLISH_TASK, $tasks, true) => 'no_publish_task',
+                    default => null,
+                };
+
+                if ($reason !== null) {
+                    // Ids, reasons and task names only — never a token.
+                    $skipped[] = ['id' => is_string($page['id'] ?? null) ? $page['id'] : null, 'reason' => $reason, 'tasks' => $tasks];
+
                     continue;
                 }
 
@@ -342,6 +361,14 @@ class FacebookPageProvider implements ReportsConfiguration, RequiresChannelSelec
             }
 
             $after = $next;
+        }
+
+        if ($pages === []) {
+            Log::warning('Facebook page listing returned no publishable page.', [
+                'returned' => $returned,
+                'publishable' => 0,
+                'skipped' => $skipped,
+            ]);
         }
 
         return $pages;

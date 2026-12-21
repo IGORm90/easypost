@@ -19,6 +19,7 @@ use App\Social\ProviderRegistry;
 use App\Social\Providers\FacebookPageProvider;
 use Illuminate\Http\Client\ConnectionException;
 use Illuminate\Support\Facades\Http;
+use Illuminate\Support\Facades\Log;
 
 /*
  * Facebook Page adapter. OAuth against one operator-registered Meta app
@@ -224,6 +225,36 @@ it('answers a user with no pages with an empty list, not an error', function () 
     Http::fake(['graph.facebook.com/v26.0/me/accounts*' => Http::response(['data' => []])]);
 
     expect(facebookPageProvider()->selectableChannels(facebookUserAuth()))->toBe([]);
+});
+
+it('logs why no page was offered, without leaking any token', function () {
+    Http::fake(['graph.facebook.com/v26.0/me/accounts*' => Http::response(['data' => [
+        facebookPageRow('page-1', 'Analyst Only', ['ANALYZE'], 'secret-page-token'),
+        ['id' => 'page-2', 'name' => 'No Token', 'tasks' => ['CREATE_CONTENT']],
+    ]])]);
+
+    Log::shouldReceive('warning')->once()->withArgs(function (string $message, array $context): bool {
+        return $message === 'Facebook page listing returned no publishable page.'
+            && $context['returned'] === 2
+            && $context['publishable'] === 0
+            && $context['skipped'] === [
+                ['id' => 'page-1', 'reason' => 'no_publish_task', 'tasks' => ['ANALYZE']],
+                ['id' => 'page-2', 'reason' => 'missing_access_token', 'tasks' => ['CREATE_CONTENT']],
+            ]
+            && ! str_contains(json_encode($context), 'secret-page-token');
+    });
+
+    expect(facebookPageProvider()->selectableChannels(facebookUserAuth()))->toBe([]);
+});
+
+it('logs an empty listing too, so a sign-in that granted no page is visible', function () {
+    Http::fake(['graph.facebook.com/v26.0/me/accounts*' => Http::response(['data' => []])]);
+
+    Log::shouldReceive('warning')->once()->withArgs(
+        fn (string $message, array $context): bool => $context['returned'] === 0 && $context['skipped'] === [],
+    );
+
+    facebookPageProvider()->selectableChannels(facebookUserAuth());
 });
 
 it('follows the paging cursor so pages past the first batch are offered', function () {
