@@ -222,16 +222,22 @@ it('lists the pages the user can publish to, with their pictures', function () {
 });
 
 it('answers a user with no pages with an empty list, not an error', function () {
-    Http::fake(['graph.facebook.com/v26.0/me/accounts*' => Http::response(['data' => []])]);
+    Http::fake([
+        'graph.facebook.com/v26.0/me/accounts*' => Http::response(['data' => []]),
+        'graph.facebook.com/v26.0/debug_token*' => Http::response(['data' => ['is_valid' => true]]),
+    ]);
 
     expect(facebookPageProvider()->selectableChannels(facebookUserAuth()))->toBe([]);
 });
 
 it('logs why no page was offered, without leaking any token', function () {
-    Http::fake(['graph.facebook.com/v26.0/me/accounts*' => Http::response(['data' => [
-        facebookPageRow('page-1', 'Analyst Only', ['ANALYZE'], 'secret-page-token'),
-        ['id' => 'page-2', 'name' => 'No Token', 'tasks' => ['CREATE_CONTENT']],
-    ]])]);
+    Http::fake([
+        'graph.facebook.com/v26.0/me/accounts*' => Http::response(['data' => [
+            facebookPageRow('page-1', 'Analyst Only', ['ANALYZE'], 'secret-page-token'),
+            ['id' => 'page-2', 'name' => 'No Token', 'tasks' => ['CREATE_CONTENT']],
+        ]]),
+        'graph.facebook.com/v26.0/debug_token*' => Http::response(['data' => ['is_valid' => true]]),
+    ]);
 
     Log::shouldReceive('warning')->once()->withArgs(function (string $message, array $context): bool {
         return $message === 'Facebook page listing returned no publishable page.'
@@ -247,8 +253,47 @@ it('logs why no page was offered, without leaking any token', function () {
     expect(facebookPageProvider()->selectableChannels(facebookUserAuth()))->toBe([]);
 });
 
+it('logs which permissions and pages the token was granted when the listing is empty', function () {
+    Http::fake([
+        'graph.facebook.com/v26.0/me/accounts*' => Http::response(['data' => []]),
+        'graph.facebook.com/v26.0/debug_token*' => Http::response(['data' => [
+            'is_valid' => true,
+            'type' => 'USER',
+            'scopes' => ['pages_show_list', 'public_profile'],
+            'granular_scopes' => [['scope' => 'pages_show_list', 'target_ids' => ['111']]],
+        ]]),
+    ]);
+
+    Log::shouldReceive('warning')->once()->withArgs(function (string $message, array $context): bool {
+        return $context['token']['is_valid'] === true
+            && $context['token']['scopes'] === ['pages_show_list', 'public_profile']
+            && $context['token']['granular_scopes'] === [['scope' => 'pages_show_list', 'target_ids' => ['111']]]
+            && ! str_contains(json_encode($context), 'fb-long-lived-token')
+            && ! str_contains(json_encode($context), 'fb-client-secret');
+    });
+
+    facebookPageProvider()->selectableChannels(facebookUserAuth());
+
+    Http::assertSent(fn ($request) => str_contains($request->url(), 'debug_token')
+        && $request['input_token'] === 'fb-long-lived-token');
+});
+
+it('still answers an empty list when the token inspection itself fails', function () {
+    Http::fake([
+        'graph.facebook.com/v26.0/me/accounts*' => Http::response(['data' => []]),
+        'graph.facebook.com/v26.0/debug_token*' => Http::response(['error' => ['code' => 1, 'message' => 'boom']], 500),
+    ]);
+
+    Log::shouldReceive('warning')->withArgs(fn (string $message): bool => true);
+
+    expect(facebookPageProvider()->selectableChannels(facebookUserAuth()))->toBe([]);
+});
+
 it('logs an empty listing too, so a sign-in that granted no page is visible', function () {
-    Http::fake(['graph.facebook.com/v26.0/me/accounts*' => Http::response(['data' => []])]);
+    Http::fake([
+        'graph.facebook.com/v26.0/me/accounts*' => Http::response(['data' => []]),
+        'graph.facebook.com/v26.0/debug_token*' => Http::response(['data' => ['is_valid' => true]]),
+    ]);
 
     Log::shouldReceive('warning')->once()->withArgs(
         fn (string $message, array $context): bool => $context['returned'] === 0 && $context['skipped'] === [],
@@ -294,7 +339,10 @@ it('refuses a page that is not offered any more', function () {
 })->throws(ProviderPermanentException::class);
 
 it('refuses a page the user cannot publish to', function () {
-    Http::fake(['graph.facebook.com/v26.0/me/accounts*' => Http::response(['data' => [facebookPageRow('page-2', 'Analyst Only', ['ANALYZE'])]])]);
+    Http::fake([
+        'graph.facebook.com/v26.0/me/accounts*' => Http::response(['data' => [facebookPageRow('page-2', 'Analyst Only', ['ANALYZE'])]]),
+        'graph.facebook.com/v26.0/debug_token*' => Http::response(['data' => ['is_valid' => true]]),
+    ]);
 
     facebookPageProvider()->channelFor(facebookUserAuth(), 'page-2');
 })->throws(ProviderPermanentException::class);

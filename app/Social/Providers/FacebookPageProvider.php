@@ -368,10 +368,48 @@ class FacebookPageProvider implements ReportsConfiguration, RequiresChannelSelec
                 'returned' => $returned,
                 'publishable' => 0,
                 'skipped' => $skipped,
+                // An empty listing with nothing skipped means Meta granted this
+                // token no page at all; what it WAS granted is the next question.
+                'token' => $this->inspectToken($userToken),
             ]);
         }
 
         return $pages;
+    }
+
+    /**
+     * Diagnostics only: what Meta says the user token is allowed to do
+     * (`debug_token`: validity, scopes, and per-scope target page ids). Used
+     * solely to explain an empty page listing, so it must never fail the
+     * sign-in — any error becomes a note in the log instead. The app token
+     * (`id|secret`) authorises the call; it and the user token stay out of the
+     * returned array, which is written to the log.
+     *
+     * @return array<string, mixed>
+     */
+    private function inspectToken(string $userToken): array
+    {
+        try {
+            $body = $this->call(
+                fn (): Response => $this->http()->get($this->graphUrl('debug_token'), [
+                    'input_token' => $userToken,
+                    'access_token' => $this->requireConfig('client_id').'|'.$this->requireConfig('client_secret'),
+                ]),
+                'inspecting the user token',
+            );
+        } catch (ProviderException $e) {
+            return ['inspection_failed' => $e->getMessage()];
+        }
+
+        $data = is_array($body['data'] ?? null) ? $body['data'] : [];
+
+        return [
+            'is_valid' => $data['is_valid'] ?? null,
+            'type' => $data['type'] ?? null,
+            'scopes' => $data['scopes'] ?? null,
+            'granular_scopes' => $data['granular_scopes'] ?? null,
+            'error' => $data['error'] ?? null,
+        ];
     }
 
     private function userAuthFromShortLivedToken(string $shortLivedToken): AuthResultDto
