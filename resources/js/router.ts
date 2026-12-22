@@ -17,6 +17,8 @@ import PostEditorPage from './pages/Posts/Editor.vue';
 import PostResultPage from './pages/Posts/Result.vue';
 import Landing from './pages/Landing/Index.vue';
 import AdminUsers from './pages/Admin/Users.vue';
+import AdminFeedback from './pages/Admin/Feedback.vue';
+import Feedback from './pages/Feedback/Index.vue';
 import IntegrationsCallback from './pages/Integrations/Callback.vue';
 import SharedPost from './pages/Public/SharedPost.vue';
 import CreateWorkspace from './pages/Workspaces/Create.vue';
@@ -90,6 +92,11 @@ const router = createRouter({
         // per-tenant OrganizationRole::SUPERADMIN, which is a
         // different thing and grants nothing here.
         { path: '/admin/users', name: 'admin-users', component: AdminUsers, meta: { requiresAuth: true, requiresSuperadmin: true } },
+        // The operator's feedback inbox — same gate as the user list above.
+        { path: '/admin/feedback', name: 'admin-feedback', component: AdminFeedback, meta: { requiresAuth: true, requiresSuperadmin: true } },
+        // Writing to the platform. Outside /settings on purpose: a message
+        // is not a workspace setting and belongs to no organization.
+        { path: '/feedback', name: 'feedback', component: Feedback, meta: { requiresAuth: true } },
         { path: '/invites/:token', name: 'invites-accept', component: AcceptInvite, meta: { requiresAuth: true } },
     ],
 });

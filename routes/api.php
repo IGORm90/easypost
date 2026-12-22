@@ -1,10 +1,12 @@
 <?php
 
+use App\Http\Controllers\Api\AdminFeedbackController;
 use App\Http\Controllers\Api\AdminUserController;
 use App\Http\Controllers\Api\AuthController;
 use App\Http\Controllers\Api\CalendarController;
 use App\Http\Controllers\Api\CommentController;
 use App\Http\Controllers\Api\EmailVerificationController;
+use App\Http\Controllers\Api\FeedbackController;
 use App\Http\Controllers\Api\ImpersonationController;
 use App\Http\Controllers\Api\IntegrationController;
 use App\Http\Controllers\Api\InviteController;
@@ -138,6 +140,21 @@ Route::middleware('auth:sanctum')->group(function () {
     // `organization` middleware and no tenant scope — picking whom to
     // impersonate means looking outside your own workspace.
     Route::get('admin/users', [AdminUserController::class, 'index'])
+        ->middleware('superadmin');
+
+    // Feedback to the platform operator. Neither half is organization-
+    // scoped: a message belongs to its author and to the platform, so the
+    // sender needs no workspace and the operator reads across all of them.
+    // Writing is closed to an impersonated session (the operator must not
+    // write as the customer) and throttled by the `feedback` limiter, since
+    // every request can put files into the bucket.
+    Route::post('feedback', [FeedbackController::class, 'store'])
+        ->middleware(['verified', 'deny_while_impersonating', 'throttle:feedback']);
+    Route::get('admin/feedback', [AdminFeedbackController::class, 'index'])
+        ->middleware('superadmin');
+    Route::get('admin/feedback/{feedback}', [AdminFeedbackController::class, 'show'])
+        ->middleware('superadmin');
+    Route::patch('admin/feedback/{feedback}', [AdminFeedbackController::class, 'update'])
         ->middleware('superadmin');
 });
 

@@ -9,13 +9,16 @@ use App\Models\PostGroup;
 use App\Models\User;
 use App\Policies\PostPolicy;
 use App\Services\Auth\Socialite\OidcProvider;
+use Illuminate\Cache\RateLimiting\Limit;
 use Illuminate\Contracts\Foundation\Application;
+use Illuminate\Http\Request;
 use Illuminate\Queue\Events\JobFailed;
 use Illuminate\Queue\Events\JobProcessed;
 use Illuminate\Queue\Events\JobProcessing;
 use Illuminate\Queue\Events\UniqueJobSkipped;
 use Illuminate\Support\Facades\Event;
 use Illuminate\Support\Facades\Gate;
+use Illuminate\Support\Facades\RateLimiter;
 use Illuminate\Support\ServiceProvider;
 use Laravel\Pulse\Facades\Pulse;
 use Laravel\Socialite\Facades\Socialite;
@@ -41,6 +44,14 @@ class AppServiceProvider extends ServiceProvider
         // `PostGroupPolicy`, which is what Laravel's App\Models\X ->
         // App\Policies\XPolicy convention would look for on its own.
         Gate::policy(PostGroup::class, PostPolicy::class);
+
+        // A named limiter, not `throttle:5,60`: an unnamed throttle keys on
+        // the person alone, so it would share one counter with every other
+        // unnamed throttle on their routes. Keyed by user id (never the
+        // address) because the route is behind auth and people share
+        // addresses.
+        RateLimiter::for('feedback', fn (Request $request) => Limit::perHour((int) config('feedback.per_hour'))
+            ->by((string) ($request->user()?->getAuthIdentifier() ?? $request->ip())));
 
         // The one gate behind every platform dashboard (Horizon, and Pulse
         // and Log Viewer once installed). They show every organization's

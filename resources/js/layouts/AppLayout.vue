@@ -37,6 +37,9 @@ const MAIN_ITEMS = [
     { key: 'queue', name: 'queue', label: 'nav.queue', icon: 'M4 6h16M4 12h16M4 18h10' },
     { key: 'media', name: 'media', label: 'nav.media', icon: 'M3 4h18v16H3zM21 16l-5-5-9 9M9 12a2 2 0 100-4 2 2 0 000 4z' },
     { key: 'workspaces', name: 'workspaces', label: 'nav.workspaces', icon: 'M3 3h7v7H3zM14 3h7v7h-7zM3 14h7v7H3zM14 14h7v7h-7z' },
+    // Writing to the platform. Here and not under Settings: a message is not
+    // a workspace setting and belongs to no organization.
+    { key: 'feedback', name: 'feedback', label: 'nav.feedback', icon: 'M21 15a2 2 0 01-2 2H7l-4 4V5a2 2 0 012-2h14a2 2 0 012 2z' },
 ] as const;
 
 const SETTINGS_ITEMS = [
@@ -55,7 +58,10 @@ const NEW_POST_CLASS =
     'mb-3 flex items-center justify-center gap-2 rounded-xl bg-on-nav px-2.5 py-2 text-sm font-semibold text-nav hover:bg-nav-text focus:outline-none focus-visible:ring-2 focus-visible:ring-nav-muted';
 const NEW_POST_ICON = 'M12 5v14M5 12h14';
 
-const ADMIN_ITEMS = [{ name: 'admin-users', label: 'nav.admin' }] as const;
+const ADMIN_ITEMS = [
+    { name: 'admin-users', label: 'nav.admin' },
+    { name: 'admin-feedback', label: 'nav.adminFeedback' },
+] as const;
 
 const adminItems = computed(() => (auth.isSuperadmin ? ADMIN_ITEMS : []));
 

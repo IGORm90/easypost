@@ -47,7 +47,7 @@ function mountLayout({ superadmin = false } = {}) {
 }
 
 /** Every destination the sidebar offers must be reachable on a phone too. */
-const DESTINATIONS = ['post-create', 'home', 'home', 'channels', 'queue', 'media', 'workspaces', 'settings-profile', 'settings-team', 'settings-sets', 'settings-signatures'];
+const DESTINATIONS = ['post-create', 'home', 'home', 'channels', 'queue', 'media', 'workspaces', 'feedback', 'settings-profile', 'settings-team', 'settings-sets', 'settings-signatures'];
 
 function routeNames(wrapper: ReturnType<typeof mountLayout>, selector: string): string[] {
     // `a[data-route]`: only the SPA's own destinations. The monitoring links
@@ -218,8 +218,8 @@ it('offers it to a superadmin, in the sidebar and on a phone alike', async () =>
 
     await w.get('[data-test="mobile-nav-toggle"]').trigger('click');
 
-    expect(routeNames(w, 'aside')).toEqual([...DESTINATIONS, 'admin-users']);
-    expect(routeNames(w, '[data-test="mobile-nav"]')).toEqual([...DESTINATIONS, 'admin-users']);
+    expect(routeNames(w, 'aside')).toEqual([...DESTINATIONS, 'admin-users', 'admin-feedback']);
+    expect(routeNames(w, '[data-test="mobile-nav"]')).toEqual([...DESTINATIONS, 'admin-users', 'admin-feedback']);
 });
 
 /*

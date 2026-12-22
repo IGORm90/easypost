@@ -446,6 +446,31 @@ three plain anchors (never router links), `target="_blank"` and
 page or follow a link: steps 1–5 are manual. The server side (the gate, the
 403s) is Pest: `tests/Feature/Monitoring/DashboardAccessTest.php`.
 
+### 13. Feedback: a user writes with a file, the platform admin reads and handles it
+
+Needs one ordinary user and one platform admin (`users.is_superadmin`, see §12),
+and a working `media` disk (real credentials, MinIO or S3 — see below).
+
+1. Signed in as the ordinary user, open **Feedback** in the sidebar (and on a
+   phone width). Write a message, attach a screenshot and an `.mp4`, send. The
+   form clears and says it was sent.
+2. Try to attach a PDF, a sixth file, a file over 50 MB and files over 100 MB
+   together: each is refused in a sentence before anything uploads.
+3. Send six messages in an hour: the sixth is refused with a "try again later"
+   sentence.
+4. Signed in as the platform admin, open **Feedback inbox**: the message is in
+   *New* with the author, workspace and file count. Open it: the text is whole,
+   the image shows, the video **plays**. *All* shows handled ones too.
+5. Mark it handled: it leaves *New*, stays under *All*, and can be set back.
+6. The files do **not** appear in the author's media library and do not count
+   against their plan's storage.
+7. Check EN and RU, and both themes.
+
+Pest covers the API (who may write and read, validation, limits, the 5/hour
+throttle, rollback and file cleanup when a write fails, the author surviving
+deletion). Vitest covers both screens against a mocked API. Neither writes to
+real object storage or opens a real signed link.
+
 ## Backend built, no UI yet
 
 Recorded at MVP close-out (final review, batch 4) so the next reader does
@@ -502,6 +527,17 @@ pass should exercise them by hand.
   one thing that proves the whole loop closes — an occurrence publishing
   and creating the next one, twice in a row, unattended — is §10a.
 
+- **Feedback attachments on real object storage.** Pest runs on
+  `Storage::fake('media')`, with the signed link stubbed through
+  `buildTemporaryUrlsUsing`. Nothing proves a private object is really written
+  to MinIO/S3, that `temporaryUrl()` yields a link a *browser* can open, or that
+  it plays. The signing client uses `AWS_ENDPOINT` (in dev `http://minio:9000`,
+  which only resolves inside Compose), while browsers reach storage at
+  `AWS_URL`: unless the signed host is reachable from the browser, step 4 of §13
+  shows broken images. Check it by hand on the real stack. The combined-size
+  cap (`FEEDBACK_MAX_TOTAL_BYTES`, 100 MB) must also stay below nginx's
+  `client_max_body_size` and PHP's `post_max_size` (both 108M), or an upload
+  that passes validation is refused upstream with an HTML 413.
 - **Closed registration, behind the real proxy.** `RegistrationClosedTest`
   proves `REGISTRATION_ENABLED=false` refuses the password form and a
   first-time social login, and that existing users still sign in. It cannot

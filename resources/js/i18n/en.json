@@ -25,7 +25,9 @@
     "settings": "Settings",
     "instance": "Instance",
     "newPost": "New post",
-    "drafts": "Drafts"
+    "drafts": "Drafts",
+    "feedback": "Feedback",
+    "adminFeedback": "Feedback inbox"
   },
   "ui": {
     "close": "Close",
@@ -542,6 +544,33 @@
       "self": "That is your own account.",
       "actorGone": "The account you were impersonating from no longer exists. Please sign in again.",
       "generic": "Could not sign in as that user. Please try again."
+    },
+    "feedback": {
+      "title": "Feedback",
+      "intro": "Messages from users. Reply to the author by email, then mark the message as handled.",
+      "filterLabel": "Show",
+      "filterNew": "New",
+      "filterAll": "All",
+      "columnAuthor": "From",
+      "columnOrganization": "Workspace",
+      "columnMessage": "Message",
+      "columnFiles": "Files",
+      "columnDate": "Sent",
+      "noOrganization": "No workspace",
+      "empty": "No messages here.",
+      "emptyHint": "New messages from users will appear in this list.",
+      "loadError": "Could not load the messages. Please try again.",
+      "detailError": "Could not open the message. Please try again.",
+      "saveError": "Could not change the status. Please try again.",
+      "more": "Load more",
+      "statusNew": "New",
+      "statusHandled": "Handled",
+      "markHandled": "Mark as handled",
+      "markNew": "Mark as new",
+      "dialogTitle": "Message",
+      "email": "Reply to",
+      "attachments": "Attachments",
+      "openFile": "Open {name}"
     }
   },
   "editor": {
@@ -973,5 +1002,27 @@
     "newPost": "New post",
     "edit": "Edit",
     "duplicate": "Duplicate"
+  },
+  "feedback": {
+    "title": "Contact us",
+    "intro": "Found a bug or have an idea? Write to us. Add a screenshot or a short video if it helps.",
+    "messageLabel": "Your message",
+    "messageHint": "The more detail, the easier it is for us to help.",
+    "counter": "{n} of {max}",
+    "attach": "Attach image or video",
+    "constraints": "Up to {count} files: JPG, PNG, GIF, WebP or MP4. {file} MB each, {total} MB in total.",
+    "filesLabel": "Attached files",
+    "removeFile": "Remove {name}",
+    "submit": "Send",
+    "sent": "Thank you! Your message has been sent. If it needs an answer, we will reply to your email.",
+    "errors": {
+      "tooMany": "You can attach up to {count} files.",
+      "tooBig": "A file can be at most {max} MB: {name}.",
+      "tooBigTotal": "Files can take {max} MB together at most: {name} was not added.",
+      "badType": "Only JPG, PNG, GIF, WebP images and MP4 videos can be attached: {name}.",
+      "throttled": "You have sent a lot of messages recently. Please try again in an hour.",
+      "forbidden": "Messages cannot be sent while you are signed in as someone else.",
+      "generic": "Could not send the message. Please try again."
+    }
   }
 }

@@ -196,4 +196,7 @@ return [
 
     'attributes' => [],
 
+    // Feedback attachments: the combined size cap (config/feedback.php).
+    'feedback_total_size' => 'Вложения вместе не должны занимать больше :max МБ.',
+
 ];

@@ -190,3 +190,40 @@ it('requires a session for the post editor', async () => {
 
     expect(router.currentRoute.value.name).toBe('login');
 });
+
+/*
+ * Feedback: the page that writes to the platform is open to every signed-in
+ * person — including one with no workspace at all — and the operator's inbox
+ * is gated exactly like the user list.
+ */
+it('lets a signed-in user without any workspace open the feedback form', async () => {
+    meResponds({ superadmin: false });
+    const { default: router } = await import('../router');
+    await router.push('/feedback');
+    await router.isReady();
+    expect(router.currentRoute.value.name).toBe('feedback');
+});
+
+it('requires a session to write feedback', async () => {
+    get.mockRejectedValue(new Error('unauthenticated'));
+    const { default: router } = await import('../router');
+    await router.push('/feedback');
+    await router.isReady();
+    expect(router.currentRoute.value.name).toBe('login');
+});
+
+it('turns a user without the instance privilege away from the feedback inbox', async () => {
+    meResponds({ superadmin: false });
+    const { default: router } = await import('../router');
+    await router.push('/admin/feedback');
+    await router.isReady();
+    expect(router.currentRoute.value.name).toBe('home');
+});
+
+it('lets a superadmin into the feedback inbox', async () => {
+    meResponds({ superadmin: true });
+    const { default: router } = await import('../router');
+    await router.push('/admin/feedback');
+    await router.isReady();
+    expect(router.currentRoute.value.name).toBe('admin-feedback');
+});

@@ -129,6 +129,15 @@ purpose:
 | `AWS_URL` | Where a **browser** reaches storage — must be a publicly reachable host:port. In dev this is MinIO's published port, `http://localhost:9000/media`. In production this diverges from `AWS_ENDPOINT` for the same reason: server-to-storage and browser-to-storage are different networks. |
 | `AWS_USE_PATH_STYLE_ENDPOINT` | `true` — required for MinIO; a real AWS S3 bucket would typically use virtual-hosted-style instead. |
 
+### Feedback
+
+| Variable | Purpose |
+|---|---|
+| `FEEDBACK_MAX_FILE_BYTES` | Largest single attachment on a feedback message. Default 50 MB. |
+| `FEEDBACK_MAX_TOTAL_BYTES` | Largest combined size of one message's attachments. Default 100 MB. Keep it below nginx `client_max_body_size` and PHP `post_max_size` (both 108M), or an upload that passes validation is refused upstream with an HTML 413. |
+
+Attachments are private objects on the `media` disk under `feedback/{id}/`, outside the media library; the admin gets short-lived signed links. A message belongs to the platform, not to a workspace.
+
 ### Social login (organization sign-in, not publishing channels)
 
 `GITHUB_CLIENT_ID`/`GITHUB_CLIENT_SECRET`/`GITHUB_REDIRECT_URI`,
