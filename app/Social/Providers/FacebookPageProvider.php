@@ -370,7 +370,9 @@ class FacebookPageProvider implements ReportsConfiguration, RequiresChannelSelec
                 'skipped' => $skipped,
                 // An empty listing with nothing skipped means Meta granted this
                 // token no page at all; what it WAS granted is the next question.
-                'token' => $this->inspectToken($userToken),
+                // Not named `token`: RedactSensitiveContext blanks any key matching
+                // /token|secret|…/, which would hide exactly this diagnosis.
+                'grant' => $this->inspectToken($userToken),
             ]);
         }
 

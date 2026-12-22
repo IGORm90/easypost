@@ -1,5 +1,6 @@
 <?php
 
+use App\Logging\RedactSensitiveContext;
 use App\Models\Integration;
 use App\Social\Contracts\DeclaresAuthFields;
 use App\Social\Contracts\DeclaresUpdatableSettings;
@@ -20,6 +21,8 @@ use App\Social\Providers\FacebookPageProvider;
 use Illuminate\Http\Client\ConnectionException;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Log;
+use Monolog\Level;
+use Monolog\LogRecord;
 
 /*
  * Facebook Page adapter. OAuth against one operator-registered Meta app
@@ -265,9 +268,9 @@ it('logs which permissions and pages the token was granted when the listing is e
     ]);
 
     Log::shouldReceive('warning')->once()->withArgs(function (string $message, array $context): bool {
-        return $context['token']['is_valid'] === true
-            && $context['token']['scopes'] === ['pages_show_list', 'public_profile']
-            && $context['token']['granular_scopes'] === [['scope' => 'pages_show_list', 'target_ids' => ['111']]]
+        return $context['grant']['is_valid'] === true
+            && $context['grant']['scopes'] === ['pages_show_list', 'public_profile']
+            && $context['grant']['granular_scopes'] === [['scope' => 'pages_show_list', 'target_ids' => ['111']]]
             && ! str_contains(json_encode($context), 'fb-long-lived-token')
             && ! str_contains(json_encode($context), 'fb-client-secret');
     });
@@ -276,6 +279,31 @@ it('logs which permissions and pages the token was granted when the listing is e
 
     Http::assertSent(fn ($request) => str_contains($request->url(), 'debug_token')
         && $request['input_token'] === 'fb-long-lived-token');
+});
+
+it('keeps the grant diagnosis readable after the log redactor has run', function () {
+    Http::fake([
+        'graph.facebook.com/v26.0/me/accounts*' => Http::response(['data' => []]),
+        'graph.facebook.com/v26.0/debug_token*' => Http::response(['data' => [
+            'is_valid' => true,
+            'scopes' => ['pages_show_list'],
+            'granular_scopes' => [['scope' => 'pages_show_list', 'target_ids' => ['111']]],
+        ]]),
+    ]);
+
+    $captured = null;
+    Log::shouldReceive('warning')->once()->withArgs(function (string $message, array $context) use (&$captured): bool {
+        $captured = $context;
+
+        return true;
+    });
+
+    facebookPageProvider()->selectableChannels(facebookUserAuth());
+
+    $record = (new RedactSensitiveContext)(new LogRecord(new DateTimeImmutable, 'test', Level::Warning, 'm', $captured));
+
+    expect($record->context['grant']['scopes'])->toBe(['pages_show_list'])
+        ->and($record->context['grant']['granular_scopes'][0]['target_ids'])->toBe(['111']);
 });
 
 it('still answers an empty list when the token inspection itself fails', function () {
