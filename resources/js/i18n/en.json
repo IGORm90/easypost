@@ -759,7 +759,7 @@
         "title": "Choose channels to connect",
         "connected": "Already connected",
         "confirm": "Connect selected",
-        "empty": "There are no channels available for this sign-in. Check that you can publish to at least one page, then try again.",
+        "empty": "No pages were found for this sign-in. Either this account has no page yet, or you are not allowed to publish to any of the ones it has. Create a page, or ask a page admin to give you full access to it, then try again.",
         "successMany": "{count} channels connected."
       }
     }

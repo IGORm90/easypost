@@ -157,7 +157,13 @@ it('explains an empty list instead of showing an empty picker', async () => {
     const w = await mountAt({ state: 'the-state' });
 
     expect(w.find('input[type="checkbox"]').exists()).toBe(false);
-    expect(w.find('[role="alert"]').text()).toContain('no channels');
+    const alert = w.find('[role="alert"]').text();
+
+    // Names both causes (no page at all / no right to publish to it) and the
+    // way out, instead of the vague "no channels available".
+    expect(alert).toContain('No pages were found');
+    expect(alert).toContain('no page yet');
+    expect(alert).toContain('full access');
     expect(w.text()).toContain('Back to channels');
 });
 
