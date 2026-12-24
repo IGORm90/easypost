@@ -242,15 +242,36 @@ your own test accounts does not wait for it; acceptance does.
   **Check the current API tier before relying on this channel**: writing
   is not available on the free tier, so a deployment without a paid plan
   can connect the channel and still fail to publish.
-- **LinkedIn (profile)** — register at the
-  [LinkedIn Developer Portal](https://www.linkedin.com/developers/apps).
-  Request `openid`, `profile` and `w_member_social`; set
-  `LINKEDIN_CLIENT_ID`/`LINKEDIN_CLIENT_SECRET`.
-- **LinkedIn Page** — the same app, plus the `w_organization_social`
-  scope and the Community Management API product. It is a separate
-  channel in this app (different author URN, different permissions), and
-  the organization to post as is chosen in the channel's settings after
-  connecting.
+- **LinkedIn (profile)** — create an app at the
+  [LinkedIn Developer Portal](https://www.linkedin.com/developers/apps)
+  (it must be tied to a LinkedIn company page you administer) and add two
+  self-serve products, neither of which needs review: **Share on
+  LinkedIn** (`w_member_social`) and **Sign in with LinkedIn using OpenID
+  Connect** (`openid`, `profile`). Under Auth, add
+  `INTEGRATIONS_REDIRECT_URL` as an authorized redirect URL, then set
+  `LINKEDIN_CLIENT_ID`/`LINKEDIN_CLIENT_SECRET`. "Connect" opens LinkedIn's
+  login in a new tab, with no modal, like Reddit. A channel is the person's
+  own profile. Things to know:
+  - **Sign-ins last 60 days and cannot be renewed silently.** LinkedIn
+    gives refresh tokens only to approved partner apps. A week before
+    expiry the channel card says how many days are left and offers
+    "Reconnect". The editor warns when a post is scheduled after the
+    expiry. Once expired, the channel is flagged for reconnect within the
+    hour (`integrations:flag-expired-logins`). While the person is still
+    signed in to LinkedIn, reconnecting is one click.
+  - **`LINKEDIN_API_VERSION`** (`YYYYMM`, default `202611`) is sent as the
+    `LinkedIn-Version` header on every call. LinkedIn retires each version
+    about a year after release, after which publishing fails. Bump it once a
+    year, after checking LinkedIn's API changelog.
+  - The editor allows text up to 3000 characters with up to 20 images or
+    one MP4 video up to 100 MB (not both), with no formatting and no threads.
+- **LinkedIn Page** — not built yet. It will be a **separate channel
+  kind with its own sign-in and its own LinkedIn app**. LinkedIn grants the
+  Community Management API (`w_organization_social`, `r_organization_admin`)
+  only to an app that has no other products, so the profile app above
+  cannot be reused. Access is vetted: it requires a registered legal
+  entity, a business email, and a screencast of every use case for the
+  Standard tier. A rejected app cannot apply again, and a new app is needed.
 - **Facebook Page** — register at
   [developers.facebook.com](https://developers.facebook.com/apps). Request
   `pages_show_list`, `pages_manage_posts` and `pages_read_engagement`; set

@@ -7,6 +7,7 @@ import { api } from '../../api/client';
 import { isAxiosError } from 'axios';
 import { utcIsoToZonedInput, zonedInputToUtcIso } from '../../utils/zonedDateTime';
 import { quickTimes } from '../../utils/quickTimes';
+import { loginExpiresBefore } from '../../utils/loginExpiry';
 import type { Integration } from '../../stores/integrations';
 import type { RepeatRule } from './types';
 
@@ -79,6 +80,18 @@ function chooseMode(option: PublishMode): void {
         emit('mode-chosen', option === 'queue' ? 'queue' : 'at');
     }
 }
+
+/**
+ * «Срок входа»: channels whose sign-in runs out before the chosen time.
+ * A warning, never a block — the user may reconnect before then. Only in
+ * "at a time" mode: "now" publishes before any expiry the card has not
+ * already flagged, and a queued post's slot is unknown until it is saved.
+ */
+const expiringBeforePublish = computed(() =>
+    mode.value === 'schedule'
+        ? props.integrations.filter((integration) => loginExpiresBefore(integration.login_expires_at, props.modelValue))
+        : [],
+);
 
 /**
  * With one channel there is nothing to choose: the slot is that channel's.
@@ -395,6 +408,9 @@ async function findSlot(): Promise<void> {
         <!-- --muted, not --warning (color.md §3.8, final review Important
              9): --warning is reserved on this screen for the plan-limit toast. -->
         <p v-if="notice" class="text-sm text-muted">{{ notice }}</p>
+        <p v-if="expiringBeforePublish.length > 0" data-test="login-expires-warning" role="status" class="rounded-lg border border-warning-border bg-warning-soft px-3 py-2 text-sm text-warning">
+            {{ t('editor.publish.loginExpiresBefore', { names: expiringBeforePublish.map((integration) => integration.name).join(', ') }) }}
+        </p>
 
         <!-- The composer's one primary action (color.md §3.1). -->
         <Button data-test="publish-primary" variant="primary" type="button" class="w-full py-3 text-[15px]" :loading="saving" :disabled="primaryDisabled" @click="submit">

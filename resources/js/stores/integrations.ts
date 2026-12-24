@@ -88,6 +88,12 @@ export interface Integration {
     group_name: string | null;
     disabled: boolean;
     refresh_needed: boolean;
+    /**
+     * When the sign-in runs out, for a channel only a reconnect can renew
+     * (GLOSSARY: «Срок входа»); null when the app renews it silently or the
+     * expiry is unknown. Optional only so older fixtures still type-check.
+     */
+    login_expires_at?: string | null;
     time_slots?: number[];
     created_at: string;
     updated_at: string;

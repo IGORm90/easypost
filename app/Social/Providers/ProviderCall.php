@@ -42,6 +42,19 @@ final class ProviderCall
     }
 
     /**
+     * For endpoints whose answer is in the response itself rather than its
+     * body — LinkedIn's Posts API returns the new post's id only in the
+     * `x-restli-id` header of an empty 201, and an upload's ETag is a
+     * header too. Same redirect refusal and adapter check as json().
+     *
+     * @param  Closure(): Response  $request
+     */
+    public function response(Closure $request, string $context, bool $auth = false): Response
+    {
+        return $this->run($request, $context, $auth);
+    }
+
+    /**
      * For endpoints whose body is a bare list or scalar rather than an object.
      *
      * @param  Closure(): Response  $request

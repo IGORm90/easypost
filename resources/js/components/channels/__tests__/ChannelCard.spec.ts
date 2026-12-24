@@ -49,3 +49,42 @@ it('still renders a channel whose network this build no longer ships', () => {
     expect(w.findComponent(resolveProviderIcon('some-removed-network')).exists()).toBe(true);
     expect(w.text()).toContain('Release notes');
 });
+
+// «Срок входа»: a sign-in only a reconnect can renew is announced on the
+// card for its last 7 days, with the same Reconnect action a broken
+// channel gets — so the user renews it before a post fails, not after.
+describe('a sign-in that is about to expire', () => {
+    beforeEach(() => {
+        vi.useFakeTimers();
+        vi.setSystemTime(new Date('2026-12-24T12:00:00Z'));
+    });
+
+    afterEach(() => {
+        vi.useRealTimers();
+    });
+
+    it('says how many days are left and offers to reconnect', async () => {
+        const w = mountCard({ login_expires_at: '2026-12-27T12:00:00Z' });
+
+        expect(w.get('[data-test="login-expires"]').text()).toBe('Days until the sign-in expires: 3');
+
+        const reconnect = w.findAll('button').find((button) => button.text() === 'Reconnect');
+        expect(reconnect).toBeDefined();
+        await reconnect!.trigger('click');
+        expect(w.emitted('reconnect')).toHaveLength(1);
+    });
+
+    it('stays quiet while the expiry is further out than a week', () => {
+        const w = mountCard({ login_expires_at: '2027-01-20T12:00:00Z' });
+
+        expect(w.find('[data-test="login-expires"]').exists()).toBe(false);
+        expect(w.findAll('button').some((button) => button.text() === 'Reconnect')).toBe(false);
+    });
+
+    it('leaves an already expired sign-in to the reconnect-needed state', () => {
+        const w = mountCard({ login_expires_at: '2026-12-20T12:00:00Z', refresh_needed: true });
+
+        expect(w.find('[data-test="login-expires"]').exists()).toBe(false);
+        expect(w.findAll('button').filter((button) => button.text() === 'Reconnect')).toHaveLength(1);
+    });
+});

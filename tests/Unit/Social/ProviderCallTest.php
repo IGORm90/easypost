@@ -138,6 +138,23 @@ it('lets the adapter call a 200 a failure', function () {
     expect(fn () => (new ProviderCall('Example', $adapter))->json(apiCall(), 'sending'))->toThrow(ProviderPermanentException::class);
 });
 
+it('returns the whole response through response(), so a caller can read its headers', function () {
+    Http::fake(['api.example.test/*' => Http::response('', 201, ['x-restli-id' => 'urn:li:share:7'])]);
+
+    $response = (new ProviderCall('Example', stubAdapter(fn () => false)))->response(apiCall(), 'creating');
+
+    expect($response->status())->toBe(201)
+        ->and($response->header('x-restli-id'))->toBe('urn:li:share:7');
+});
+
+it('also asks the adapter on response() calls, passing the auth flag through', function () {
+    Http::fake(['api.example.test/*' => Http::response([], 500)]);
+    $adapter = stubAdapter(fn (Response $r) => ! $r->successful(), new ProviderTransientException('down'));
+
+    expect(fn () => (new ProviderCall('Example', $adapter))->response(apiCall(), 'creating', auth: true))->toThrow(ProviderTransientException::class);
+    expect($adapter->asked)->toBe([['creating', true]]);
+});
+
 it('also asks the adapter on raw() calls', function () {
     Http::fake(['api.example.test/*' => Http::response([], 503)]);
     $adapter = stubAdapter(fn (Response $r) => ! $r->successful(), new ProviderTransientException('down'));

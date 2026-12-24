@@ -119,6 +119,29 @@ MinIO to even try). Then compose a second, threaded post (2+ segments) to
 confirm the submission-plus-comments chain actually nests as replies on
 Reddit, not as three separate top-level posts.
 
+For **LinkedIn (profile)**, connect it the same way: fast-connect, so a new tab
+opens on LinkedIn. Then publish four real posts to your own profile and check
+each one on LinkedIn:
+
+1. Text `(c) 2026 C# a_b email@x.com **bold** <tag> {a|b}` should appear
+   character for character, with no backslashes visible and nothing cut off.
+2. Text `#launch and #my_tag2` should show both hashtags as clickable
+   hashtags. `#my_tag2` matters most: whether an underscore inside a hashtag
+   survives is decided only by LinkedIn.
+3. A post with three images should appear as a multi-image post in order,
+   with alt text on the image that had it.
+4. A post with one short MP4 should show the video playing. Then delete that
+   post from EasyPost and confirm it is gone from LinkedIn.
+
+Then check the 60-day sign-in on the same channel. In the dev database, set
+that channel's `token_expires_at` to five days from now. The channel card
+should say "Days until the sign-in expires: 5" and offer Reconnect.
+Scheduling a post for six days out should show the editor's warning, and
+saving should still work. Next, set `token_expires_at` to the past and run
+`php artisan integrations:flag-expired-logins`. The channel should flip to
+"Reconnection required". Reconnecting should clear it, and it should be the
+same channel with its posts and slots intact.
+
 **Instagram and Threads cannot be accepted on this stack at all — do not
 attempt them here.** Both publish by handing the Graph API a URL
 (`MediaDto::$publicUrl`) it fetches for itself; neither ever receives an
@@ -554,6 +577,19 @@ pass should exercise them by hand.
 - **Real mail through Resend.** `ResendMailerTest` proves the mailer builds
   (the package is installed). It never sends: a deliverable verification mail
   needs a real key, a verified sending domain and SPF/DKIM (DEPLOY.md, stage 5).
+- **LinkedIn's text rules and limits, against the real API.**
+  `LinkedInProviderTest` proves what the provider *sends*: the escaping of
+  every little-text reserved character, hashtags left intact, the upload and
+  finalize sequence. It cannot prove what LinkedIn *does* with it, and none
+  of the following is documented precisely enough to trust without a live
+  post (§3):
+  - whether `#my_tag` stays a hashtag;
+  - whether the Posts API enforces 3000 characters (the number comes from
+    the legacy API);
+  - the byte limit for images (LinkedIn documents only pixels);
+  - whether the 150-posts-per-member-per-day limit applies to `/rest/posts`.
+  The 60-day expiry and the yearly `LINKEDIN_API_VERSION` sunset happen
+  only in real time.
 - **`user:superadmin`.** Covered by `GrantSuperadminCommandTest`; the first
   operator on a real install still has to run it by hand once.
 

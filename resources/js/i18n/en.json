@@ -281,7 +281,8 @@
       "title": "“{name}” needs reconnecting.",
       "body": "Posts scheduled to this channel will not go out until access is restored."
     },
-    "connectedCount": "Channels connected: {count}"
+    "connectedCount": "Channels connected: {count}",
+    "loginExpiresIn": "Days until the sign-in expires: {n}"
   },
   "sharedPost": {
     "publishDate": "Publish date",
@@ -710,6 +711,7 @@
     "publish": {
       "title": "Publication",
       "modeLabel": "When to publish",
+      "loginExpiresBefore": "The sign-in of {names} expires before this time. Reconnect it first, or the post will not go out there.",
       "modeNow": "Now",
       "modeSchedule": "At a time",
       "modeQueue": "In queue",

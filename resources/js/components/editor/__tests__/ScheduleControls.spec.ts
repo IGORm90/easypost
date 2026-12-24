@@ -287,3 +287,38 @@ describe('remembered mode', () => {
         expect(wrapper.emitted('mode-chosen')).toBeUndefined();
     });
 });
+
+// «Срок входа»: picking a time after a channel's sign-in runs out does not
+// block saving — the user may well reconnect before then — but it says
+// so, naming the channel, because otherwise the post simply fails later.
+describe('a channel whose sign-in expires before the publish time', () => {
+    const expiring = (expires: string | null): Integration => ({ ...integration('int-2', 'Ada on LinkedIn'), login_expires_at: expires });
+
+    it('is named in a warning that does not block scheduling', () => {
+        const wrapper = mountCard({
+            modelValue: '2026-12-31T09:00:00.000Z',
+            integrations: [integration('int-1', 'First'), expiring('2026-12-30T00:00:00Z')],
+        });
+
+        const warning = wrapper.get('[data-test="login-expires-warning"]');
+        expect(warning.text()).toContain('Ada on LinkedIn');
+        expect(warning.text()).not.toContain('First');
+        expect(primary(wrapper).attributes('disabled')).toBeUndefined();
+    });
+
+    it('says nothing when the sign-in outlasts the publish time', () => {
+        const wrapper = mountCard({ modelValue: '2026-12-29T09:00:00.000Z', integrations: [expiring('2026-12-30T00:00:00Z')] });
+
+        expect(wrapper.find('[data-test="login-expires-warning"]').exists()).toBe(false);
+    });
+
+    it('says nothing in queue mode, where the publish time is not known yet', async () => {
+        get.mockResolvedValue({ data: { publish_date: '2027-01-05T09:00:00Z' } });
+        const wrapper = mountCard({ modelValue: null, integrations: [expiring('2026-12-30T00:00:00Z')] });
+
+        await mode(wrapper, en.editor.publish.modeQueue).trigger('click');
+        await flushPromises();
+
+        expect(wrapper.find('[data-test="login-expires-warning"]').exists()).toBe(false);
+    });
+});

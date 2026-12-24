@@ -198,6 +198,37 @@ class TokenRefreshService
     }
 
     /**
+     * Flags `refresh_needed` on every channel whose sign-in has run out
+     * and cannot be renewed by the app — its provider does NOT implement
+     * SupportsRefresh — across all organizations (a scheduled sweep has
+     * no tenant), so the channel shows "reconnect" the moment it expires
+     * instead of the first time a post fails against it.
+     *
+     * Only flagged, never `disabled`, and nobody is emailed: unlike a
+     * refresh that FAILED (markBroken()), nothing is wrong here — this is
+     * the expected end of a sign-in the user was already warned about in
+     * the SPA. Posts due on it keep today's behaviour (they fail with an
+     * auth error, retried after the reconnect).
+     */
+    public function flagExpiredLogins(CarbonInterface $asOf): int
+    {
+        $refreshable = $this->refreshableProviderIdentifiers();
+
+        $expired = Integration::withoutGlobalScope('organization')
+            ->where('refresh_needed', false)
+            ->whereNotNull('token_expires_at')
+            ->where('token_expires_at', '<=', $asOf)
+            ->when($refreshable !== [], fn ($query) => $query->whereNotIn('provider_identifier', $refreshable))
+            ->get();
+
+        foreach ($expired as $integration) {
+            $integration->flagRefreshNeeded();
+        }
+
+        return $expired->count();
+    }
+
+    /**
      * @return list<string>
      */
     private function refreshableProviderIdentifiers(): array

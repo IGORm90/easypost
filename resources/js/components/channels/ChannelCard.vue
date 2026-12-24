@@ -4,6 +4,7 @@ import { useI18n } from 'vue-i18n';
 import Badge from '../ui/Badge.vue';
 import Button from '../ui/Button.vue';
 import { resolveProviderIcon } from '../previews/registry';
+import { daysUntilLoginExpiry, loginExpiresSoon } from '../../utils/loginExpiry';
 import type { Integration, Provider } from '../../stores/integrations';
 
 const props = defineProps<{
@@ -34,6 +35,14 @@ const icon = computed(() => resolveProviderIcon(props.integration.provider_ident
 
 /** Posting slots per week — `time_slots` only arrives on the full Integration, so absent means "unknown", not zero. */
 const slotCount = computed(() => props.integration.time_slots?.length ?? null);
+
+/**
+ * «Срок входа»: in its last week a sign-in only a reconnect can renew gets
+ * a warning line and the Reconnect action — before a post fails, not
+ * after. Once expired, refresh_needed takes over (badge, danger frame).
+ */
+const expiresSoon = computed(() => !props.integration.refresh_needed && loginExpiresSoon(props.integration.login_expires_at, new Date()));
+const daysLeft = computed(() => daysUntilLoginExpiry(props.integration.login_expires_at, new Date()));
 </script>
 
 <template>
@@ -77,8 +86,10 @@ const slotCount = computed(() => props.integration.time_slots?.length ?? null);
             <span v-if="slotCount !== null">{{ t('channels.slotsPerWeek') }}: <span class="font-mono text-text">{{ slotCount }}</span></span>
         </p>
 
+        <p v-if="expiresSoon" data-test="login-expires" class="text-xs text-warning">{{ t('channels.loginExpiresIn', { n: daysLeft }) }}</p>
+
         <div class="flex flex-wrap items-center gap-1.5 border-t border-border pt-3">
-            <Button v-if="integration.refresh_needed" variant="secondary" @click="emit('reconnect')">
+            <Button v-if="integration.refresh_needed || expiresSoon" variant="secondary" @click="emit('reconnect')">
                 {{ t('channels.actions.reconnect') }}
             </Button>
             <Button variant="secondary" @click="emit('settings')">

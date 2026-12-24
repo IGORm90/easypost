@@ -3,6 +3,7 @@
 use App\Social\Providers\BlueskyProvider;
 use App\Social\Providers\FacebookPageProvider;
 use App\Social\Providers\InstagramProvider;
+use App\Social\Providers\LinkedInProvider;
 use App\Social\Providers\RedditProvider;
 use App\Social\Providers\TelegramProvider;
 use App\Social\Providers\ThreadsProvider;
@@ -37,6 +38,7 @@ return [
         'facebook-page' => FacebookPageProvider::class,
         'instagram' => InstagramProvider::class,
         'meta-threads' => ThreadsProvider::class,
+        'linkedin' => LinkedInProvider::class,
     ],
 
     /*
@@ -72,6 +74,13 @@ return [
         'facebook-page' => ['max' => 200, 'decay_seconds' => 3600],
         'instagram' => ['max' => 200, 'decay_seconds' => 3600],
         'meta-threads' => ['max' => 200, 'decay_seconds' => 3600],
+        // Share on LinkedIn allows 100,000 calls per APP per day and 150
+        // per MEMBER per day (UTC). This throttle is one bucket for the
+        // whole installation, so only the app-wide figure belongs here —
+        // 150 would cap every tenant together at 150 posts a day. The
+        // per-member limit is left to LinkedIn: its 429 maps to a
+        // rate-limit retry like any other.
+        'linkedin' => ['max' => 100_000, 'decay_seconds' => 86400],
     ],
 
     /*

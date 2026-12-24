@@ -65,6 +65,21 @@ return [
     'linkedin' => [
         'client_id' => env('LINKEDIN_CLIENT_ID'),
         'client_secret' => env('LINKEDIN_CLIENT_SECRET'),
+        /*
+         * Sent as the `LinkedIn-Version` header (YYYYMM) on every /rest
+         * call. LinkedIn retires each version about a year after release,
+         * after which calls fail — bump it yearly (README).
+         */
+        // `?:`, not env()'s default: a `LINKEDIN_API_VERSION=` line left
+        // empty in .env would otherwise read as '' and fail every call.
+        'api_version' => env('LINKEDIN_API_VERSION') ?: '202611',
+        /*
+         * Waiting for an uploaded video to become AVAILABLE happens inside
+         * the publish job, so attempts × delay must stay well inside the
+         * 90s Horizon publish timeout together with the upload itself.
+         */
+        'video_poll_max_attempts' => (int) env('LINKEDIN_VIDEO_POLL_MAX_ATTEMPTS', 10),
+        'video_poll_delay_seconds' => (int) env('LINKEDIN_VIDEO_POLL_DELAY_SECONDS', 3),
     ],
 
     'reddit' => [

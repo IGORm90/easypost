@@ -12,6 +12,7 @@ import RedditIcon from './icons/RedditIcon.vue';
 import FacebookPageIcon from './icons/FacebookPageIcon.vue';
 import InstagramIcon from './icons/InstagramIcon.vue';
 import MetaThreadsIcon from './icons/MetaThreadsIcon.vue';
+import LinkedinIcon from './icons/LinkedinIcon.vue';
 import GenericIcon from './icons/GenericIcon.vue';
 
 /**
@@ -72,6 +73,7 @@ export const iconRegistry: Record<string, Component> = {
     'facebook-page': FacebookPageIcon,
     instagram: InstagramIcon,
     'meta-threads': MetaThreadsIcon,
+    linkedin: LinkedinIcon,
 };
 
 /** Resolves `identifier` to its brand mark, defaulting to `GenericIcon` for anything not in the registry. */

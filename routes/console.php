@@ -1,6 +1,7 @@
 <?php
 
 use App\Console\Commands\DispatchDuePostsCommand;
+use App\Console\Commands\FlagExpiredLoginsCommand;
 use App\Console\Commands\ScheduleTokenRefresh;
 use App\Jobs\ScanMissedPostsJob;
 use App\Jobs\SendDigestEmailJob;
@@ -35,6 +36,17 @@ Artisan::command('inspire', function () {
  * convention.
  */
 Schedule::command(ScheduleTokenRefresh::class)
+    ->hourly()
+    ->withoutOverlapping()
+    ->onOneServer();
+
+/*
+ * Channels whose sign-in only a reconnect can renew (no SupportsRefresh)
+ * are flagged for reconnect as soon as it runs out — see
+ * TokenRefreshService::flagExpiredLogins(). Hourly, like the refresh sweep
+ * above, so a channel shows "reconnect" within an hour of expiring.
+ */
+Schedule::command(FlagExpiredLoginsCommand::class)
     ->hourly()
     ->withoutOverlapping()
     ->onOneServer();

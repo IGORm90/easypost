@@ -12,6 +12,7 @@ import RedditIcon from '../icons/RedditIcon.vue';
 import FacebookPageIcon from '../icons/FacebookPageIcon.vue';
 import InstagramIcon from '../icons/InstagramIcon.vue';
 import MetaThreadsIcon from '../icons/MetaThreadsIcon.vue';
+import LinkedinIcon from '../icons/LinkedinIcon.vue';
 import GenericIcon from '../icons/GenericIcon.vue';
 
 /**
@@ -88,6 +89,7 @@ it('exposes every provider that has a brand mark of its own', () => {
         'facebook-page': FacebookPageIcon,
         instagram: InstagramIcon,
         'meta-threads': MetaThreadsIcon,
+        linkedin: LinkedinIcon,
     });
 });
 
@@ -109,6 +111,11 @@ it('resolveProviderIcon("facebook-page") returns the Facebook Page mark', () => 
 
 it('resolveProviderIcon("instagram") returns the Instagram mark', () => {
     expect(resolveProviderIcon('instagram')).toBe(InstagramIcon);
+});
+
+it('resolveProviderIcon("linkedin") returns the LinkedIn mark, while its preview stays generic', () => {
+    expect(resolveProviderIcon('linkedin')).toBe(LinkedinIcon);
+    expect(resolvePreview('linkedin')).toBe(GenericPreview);
 });
 
 it('resolveProviderIcon("meta-threads") returns the Threads mark', () => {

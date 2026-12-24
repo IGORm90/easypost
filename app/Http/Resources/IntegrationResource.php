@@ -3,6 +3,8 @@
 namespace App\Http\Resources;
 
 use App\Models\Integration;
+use App\Social\Contracts\SupportsRefresh;
+use App\Social\ProviderRegistry;
 use Illuminate\Http\Request;
 use Illuminate\Http\Resources\Json\JsonResource;
 
@@ -34,6 +36,7 @@ class IntegrationResource extends JsonResource
             'group_name' => $this->group_name,
             'disabled' => $this->disabled,
             'refresh_needed' => $this->refresh_needed,
+            'login_expires_at' => $this->loginExpiresAt(),
             'time_slots' => $this->whenLoaded(
                 'timeSlots',
                 fn () => $this->timeSlots->pluck('minutes_from_week_start')->values(),
@@ -41,5 +44,29 @@ class IntegrationResource extends JsonResource
             'created_at' => $this->created_at,
             'updated_at' => $this->updated_at,
         ];
+    }
+
+    /**
+     * When this channel's sign-in runs out and only a reconnect can renew
+     * it (GLOSSARY: «Срок входа») — null for a channel whose provider
+     * refreshes its token silently (SupportsRefresh), because warning the
+     * user about an expiry the app handles itself would be a false alarm,
+     * and null when the expiry is unknown. Decided by instanceof, never a
+     * provider name.
+     */
+    private function loginExpiresAt(): ?string
+    {
+        if ($this->token_expires_at === null) {
+            return null;
+        }
+
+        $providers = app(ProviderRegistry::class);
+
+        if (! $providers->has($this->provider_identifier)
+            || $providers->get($this->provider_identifier) instanceof SupportsRefresh) {
+            return null;
+        }
+
+        return $this->token_expires_at->toJSON();
     }
 }
