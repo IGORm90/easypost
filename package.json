@@ -3,6 +3,7 @@
     "private": true,
     "type": "module",
     "scripts": {
+        "agents:sync": "node scripts/agents/sync.mjs",
         "build": "vite build",
         "dev": "vite",
         "test": "vitest run",

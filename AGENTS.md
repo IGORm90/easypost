@@ -164,6 +164,26 @@ Rules that are documented rather than grepped, but no less binding:
 
 ---
 
+## Agents
+
+Three subagents and one playbook, shared by Claude and Codex. The rules they follow are *this file* —
+their prompts point here instead of restating it.
+
+| Role | Kind | Zone | Notes |
+| --- | --- | --- | --- |
+| `orchestrate` | skill, run by the **main** session | — | plans, delegates backend → frontend → reviewer (max 2 fix rounds), proposes the commit message. Not a subagent: a subagent cannot spawn subagents. |
+| `backend` | subagent, writes | `app/ database/ routes/ tests/ lang/` | settles and reports the API shape first |
+| `frontend` | subagent, writes | `resources/js/ resources/css/` | builds on the reported API shape; asks for backend changes instead of making them |
+| `reviewer` | subagent, no Edit/Write on Claude | whole tree, read-only | walks the checklist below, runs every gate, reports findings by severity |
+
+**Edit only the source** — `.agents/agents/<role>.md` and `.agents/skills/orchestrate/SKILL.md` — then run
+`npm run agents:sync`. It generates `.claude/agents/*.md`, `.codex/agents/*.toml` and
+`.claude/skills/orchestrate/SKILL.md`; all of them are committed and carry a "GENERATED" marker.
+`resources/js/__tests__/agentsSync.spec.ts` fails the build when they drift from the source. Claude
+models are pinned in the source (`claude_model`); Codex's are left to the session.
+
+---
+
 ## Testing
 
 **Backend — Pest 4.** `tests/Feature/{Admin,Auth,Billing,EndToEnd,Integrations,Mail,Media,Organizations,Posts,Publishing}`

@@ -5,7 +5,10 @@
 .env.production
 .phpactor.json
 .phpunit.result.cache
-/.codex
+/.codex/*
+# The generated agent definitions are shared with the team; everything else
+# Codex writes locally under .codex stays ignored.
+!/.codex/agents/
 /.cursor/
 /.idea
 /.nova
@@ -28,7 +31,13 @@ Thumbs.db
 /.superpowers
 /docs
 data.txt
-.agents
+/.agents/*
+!/.agents/agents/
+!/.agents/skills/
+/.agents/skills/*
+# Canonical sources for the Claude + Codex agents (see scripts/agents).
+# Skills installed from elsewhere stay as they were: ignored unless force-added.
+!/.agents/skills/orchestrate/
 # Local rehearsal files (DEPLOY.md, stage 2): hold generated credentials
 /.env.rehearsal
 /backup-stage
