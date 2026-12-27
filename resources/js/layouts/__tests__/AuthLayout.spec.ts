@@ -29,6 +29,8 @@ it('pitches the product on the navigation surface, beside the form on wide scree
     expect(panel.text()).toContain(i18n.global.t('auth.brand.title'));
 });
 
-it('lets a signed-out visitor change the interface language from the main landmark', () => {
-    expect(mountLayout().find('main').findComponent(LanguageSwitcher).exists()).toBe(true);
+// The language is chosen inside the app, after sign-in; a signed-out visitor gets
+// the saved or browser language (see i18n's detectLocale).
+it('offers no language switcher to a signed-out visitor', () => {
+    expect(mountLayout().findComponent(LanguageSwitcher).exists()).toBe(false);
 });

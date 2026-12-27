@@ -1,9 +1,8 @@
 <script setup lang="ts">
 import { computed } from 'vue';
-import { useI18n } from 'vue-i18n';
 import { useAuthStore } from '../../stores/auth';
 import { appUrl } from '../../utils/appOrigin';
-import LanguageSwitcher from '../../components/LanguageSwitcher.vue';
+import { LANDING as L } from '../../content/landing';
 
 /**
  * The public landing page at `/` — design variant A («Кобальт —
@@ -17,6 +16,10 @@ import LanguageSwitcher from '../../components/LanguageSwitcher.vue';
  * thing that depends on the session is where the calls to action lead:
  * sign-up for a visitor, the calendar for a member.
  *
+ * English only, and independent of the app's interface language: the copy is
+ * plain data in content/landing.ts, not in the vue-i18n catalogs. The language
+ * is chosen inside the app, so nothing here switches it or hands it over.
+ *
  * The design exists in the light palette only. `theme-light` on the root
  * keeps it light when the app's theme has put `.dark` on <html> — see
  * the `.theme-light` selector in app.css.
@@ -25,7 +28,6 @@ import LanguageSwitcher from '../../components/LanguageSwitcher.vue';
  * hero button is the single primary element in the first viewport, and
  * the closing call to action is the only other one, a full scroll away.
  */
-const { t, locale } = useI18n();
 const auth = useAuthStore();
 
 const signedIn = computed(() => auth.user !== null);
@@ -38,10 +40,7 @@ const signedIn = computed(() => auth.user !== null);
 // the same host that answers /api/auth/me for `signedIn`), and '' otherwise, so
 // the links point straight at the app instead of taking Caddy's redirect hop.
 const appOrigin = appUrl();
-// Every link that leaves this page carries the language chosen here: this host
-// and the app host do not share localStorage, so the query string is the only
-// way the app can learn it (see i18n's readLinkedLocale).
-const toApp = (path: string) => `${appOrigin}${path}?lang=${locale.value}`;
+const toApp = (path: string) => `${appOrigin}${path}`;
 const ctaHref = computed(() => toApp(signedIn.value ? '/calendar' : '/register'));
 const year = new Date().getFullYear();
 
@@ -161,24 +160,23 @@ const PRIMARY_LINK =
                             <path d="M4 12h10" /><path d="M10 6l6 6-6 6" /><path d="M20 5v14" />
                         </svg>
                     </span>
-                    <span class="text-lg font-bold tracking-[-0.01em]">{{ t('app.name') }}</span>
+                    <span class="text-lg font-bold tracking-[-0.01em]">{{ L.app.name }}</span>
                 </a>
-                <nav :aria-label="t('landing.nav.label')" class="flex flex-auto flex-wrap gap-x-6 gap-y-1">
+                <nav :aria-label="L.nav.label" class="flex flex-auto flex-wrap gap-x-6 gap-y-1">
                     <a v-for="section in SECTIONS" :key="section" :href="`#${section}`" class="py-3 text-sm text-muted hover:text-text">
-                        {{ t(`landing.nav.${section}`) }}
+                        {{ L.nav[section] }}
                     </a>
                 </nav>
                 <div class="flex items-center gap-2">
-                    <LanguageSwitcher :persist="false" />
                     <template v-if="signedIn">
                         <a :href="toApp('/calendar')" class="rounded-xl border border-border-strong bg-surface px-4 py-[11px] text-sm font-semibold text-text hover:bg-surface-2">
-                            {{ t('landing.nav.openApp') }}
+                            {{ L.nav.openApp }}
                         </a>
                     </template>
                     <template v-else>
-                        <a :href="toApp('/login')" class="px-3.5 py-3 text-sm font-medium text-muted hover:text-text">{{ t('landing.nav.login') }}</a>
+                        <a :href="toApp('/login')" class="px-3.5 py-3 text-sm font-medium text-muted hover:text-text">{{ L.nav.login }}</a>
                         <a :href="toApp('/register')" class="rounded-xl border border-border-strong bg-surface px-4 py-[11px] text-sm font-semibold text-text hover:bg-surface-2">
-                            {{ t('landing.nav.signup') }}
+                            {{ L.nav.signup }}
                         </a>
                     </template>
                 </div>
@@ -190,19 +188,19 @@ const PRIMARY_LINK =
             <section id="top" :class="CONTAINER" class="pb-14 pt-20">
                 <div class="flex flex-col items-center gap-5 text-center">
                     <p class="flex flex-wrap items-center justify-center gap-2.5 font-mono text-xs text-muted">
-                        <span v-for="i in [0, 1]" :key="i" class="rounded border border-border-strong bg-surface px-2 py-1">{{ t(`landing.hero.networks.${i}`) }}</span>
-                        <span>{{ t('landing.hero.eyebrow') }}</span>
+                        <span v-for="network in L.hero.networks.split(', ')" :key="network" class="rounded border border-border-strong bg-surface px-2 py-1">{{ network }}</span>
+                        <span>{{ L.hero.eyebrow }}</span>
                     </p>
                     <h1 class="max-w-[900px] text-[length:clamp(36px,5.4vw,64px)] font-bold leading-[1.05] tracking-[-0.025em]">
-                        {{ t('landing.hero.title') }}
+                        {{ L.hero.title }}
                     </h1>
-                    <p class="max-w-[640px] text-[19px] leading-[1.55] text-muted">{{ t('landing.hero.lead') }}</p>
+                    <p class="max-w-[640px] text-[19px] leading-[1.55] text-muted">{{ L.hero.lead }}</p>
                     <div class="mt-2 flex flex-wrap justify-center gap-3">
                         <a data-test="hero-cta" :href="ctaHref" :class="PRIMARY_LINK" class="px-[22px] py-3.5">
-                            {{ signedIn ? t('landing.hero.ctaApp') : t('landing.hero.cta') }}
+                            {{ signedIn ? L.hero.ctaApp : L.hero.cta }}
                         </a>
                         <a href="#how" class="rounded-xl border border-border-strong bg-surface px-[22px] py-[13px] text-base font-semibold text-text hover:bg-surface-2">
-                            {{ t('landing.hero.secondary') }}
+                            {{ L.hero.secondary }}
                         </a>
                     </div>
                 </div>
@@ -211,32 +209,32 @@ const PRIMARY_LINK =
                 <div
                     data-test="hero-mockup"
                     role="img"
-                    :aria-label="t('landing.mockup.label')"
+                    :aria-label="L.mockup.label"
                     class="mt-14 flex overflow-hidden rounded-2xl border border-border bg-surface text-left shadow-2xl"
                 >
                     <div class="hidden w-[220px] flex-none flex-col gap-1 bg-nav px-3.5 py-5 text-[13px] text-nav-text md:flex">
-                        <div class="px-2.5 pb-4 text-[15px] font-bold text-on-nav">{{ t('app.name') }}</div>
-                        <div class="rounded-xl bg-nav-active px-2.5 py-[9px] text-on-nav">{{ t('landing.mockup.sidebar.calendar') }}</div>
-                        <div class="px-2.5 py-[9px]">{{ t('landing.mockup.sidebar.channels') }}</div>
-                        <div class="px-2.5 py-[9px]">{{ t('landing.mockup.sidebar.media') }}</div>
-                        <div class="px-2.5 py-[9px]">{{ t('landing.mockup.sidebar.team') }}</div>
-                        <div class="px-2.5 pb-1.5 pt-[18px] text-[11px] font-semibold uppercase tracking-[0.08em] text-nav-muted">{{ t('landing.mockup.sidebar.settings') }}</div>
-                        <div class="px-2.5 py-[9px]">{{ t('landing.mockup.sidebar.sets') }}</div>
-                        <div class="px-2.5 py-[9px]">{{ t('landing.mockup.sidebar.signatures') }}</div>
+                        <div class="px-2.5 pb-4 text-[15px] font-bold text-on-nav">{{ L.app.name }}</div>
+                        <div class="rounded-xl bg-nav-active px-2.5 py-[9px] text-on-nav">{{ L.mockup.sidebar.calendar }}</div>
+                        <div class="px-2.5 py-[9px]">{{ L.mockup.sidebar.channels }}</div>
+                        <div class="px-2.5 py-[9px]">{{ L.mockup.sidebar.media }}</div>
+                        <div class="px-2.5 py-[9px]">{{ L.mockup.sidebar.team }}</div>
+                        <div class="px-2.5 pb-1.5 pt-[18px] text-[11px] font-semibold uppercase tracking-[0.08em] text-nav-muted">{{ L.mockup.sidebar.settings }}</div>
+                        <div class="px-2.5 py-[9px]">{{ L.mockup.sidebar.sets }}</div>
+                        <div class="px-2.5 py-[9px]">{{ L.mockup.sidebar.signatures }}</div>
                     </div>
                     <div class="flex min-w-0 flex-1 flex-col gap-4 px-7 py-6">
                         <div class="flex flex-wrap items-end justify-between gap-3">
                             <div>
-                                <div class="font-mono text-xs text-muted">{{ t('landing.mockup.week') }}</div>
-                                <div class="mt-1 text-[22px] font-semibold tracking-[-0.01em]">{{ t('landing.mockup.sidebar.calendar') }}</div>
+                                <div class="font-mono text-xs text-muted">{{ L.mockup.week }}</div>
+                                <div class="mt-1 text-[22px] font-semibold tracking-[-0.01em]">{{ L.mockup.sidebar.calendar }}</div>
                             </div>
                             <div class="flex flex-wrap items-center gap-2">
                                 <div class="flex overflow-hidden rounded-xl border border-border-strong text-xs">
-                                    <span class="bg-surface-2 px-2.5 py-[7px] font-semibold">{{ t('calendar.mode.channels') }}</span>
-                                    <span class="border-l border-border-strong px-2.5 py-[7px] text-muted">{{ t('calendar.mode.grid') }}</span>
-                                    <span class="border-l border-border-strong px-2.5 py-[7px] text-muted">{{ t('calendar.mode.list') }}</span>
+                                    <span class="bg-surface-2 px-2.5 py-[7px] font-semibold">{{ L.calendar.mode.channels }}</span>
+                                    <span class="border-l border-border-strong px-2.5 py-[7px] text-muted">{{ L.calendar.mode.grid }}</span>
+                                    <span class="border-l border-border-strong px-2.5 py-[7px] text-muted">{{ L.calendar.mode.list }}</span>
                                 </div>
-                                <span class="rounded-xl bg-accent-soft px-3 py-[7px] text-xs font-semibold text-accent">+ {{ t('calendar.newPost') }}</span>
+                                <span class="rounded-xl bg-accent-soft px-3 py-[7px] text-xs font-semibold text-accent">+ {{ L.calendar.newPost }}</span>
                             </div>
                         </div>
                         <div class="overflow-x-auto">
@@ -248,22 +246,22 @@ const PRIMARY_LINK =
                                     class="border-b border-l border-border p-2"
                                     :class="day === TODAY ? 'bg-primary-soft font-semibold text-primary-hover' : 'bg-surface-2 text-muted'"
                                 >
-                                    {{ t(`landing.mockup.days.${day}`) }} <span class="font-mono">{{ 16 + day }}</span>
+                                    {{ L.mockup.days[day] }} <span class="font-mono">{{ 16 + day }}</span>
                                 </div>
                                 <template v-for="lane in CELLS" :key="lane.channel">
                                     <div class="flex items-center gap-2 p-2.5" :class="lane.last ? '' : 'border-b border-border'">
                                         <span class="flex h-6 w-6 flex-none items-center justify-center rounded bg-accent-soft text-[10px] font-bold text-accent">
-                                            {{ t(`landing.mockup.networkShort.${lane.network}`) }}
+                                            {{ L.mockup.networkShort[lane.network] }}
                                         </span>
-                                        <span class="truncate font-medium">{{ t(`landing.mockup.channels.${lane.channel}`) }}</span>
+                                        <span class="truncate font-medium">{{ L.mockup.channels[lane.channel] }}</span>
                                     </div>
                                     <div v-for="cell in lane.cells" :key="`${lane.channel}-${cell.day}`" class="border-l border-border p-1.5" :class="lane.last ? '' : 'border-b'">
                                         <div v-if="cell.post" class="rounded-xl border p-1.5" :class="CARD[cell.post.state]">
                                             <div class="font-mono text-[11px]" :class="TAG[cell.post.state] ? 'text-muted' : ''">{{ cell.post.time }}</div>
                                             <span v-if="TAG[cell.post.state]" class="rounded px-1 py-px text-[11px]" :class="TAG[cell.post.state]">
-                                                {{ t(`landing.mockup.states.${cell.post.state}`) }}
+                                                {{ L.mockup.states[cell.post.state] }}
                                             </span>
-                                            <template v-else>{{ t(`landing.mockup.states.${cell.post.state}`) }}</template>
+                                            <template v-else>{{ L.mockup.states[cell.post.state] }}</template>
                                         </div>
                                     </div>
                                 </template>
@@ -276,14 +274,14 @@ const PRIMARY_LINK =
             <!-- Features -->
             <section id="features" class="border-y border-border bg-surface">
                 <div :class="CONTAINER" class="py-[88px]">
-                    <p :class="EYEBROW">{{ t('landing.features.eyebrow') }}</p>
-                    <h2 :class="H2" class="max-w-[680px]">{{ t('landing.features.title') }}</h2>
+                    <p :class="EYEBROW">{{ L.features.eyebrow }}</p>
+                    <h2 :class="H2" class="max-w-[680px]">{{ L.features.title }}</h2>
                     <div class="mt-12 grid grid-cols-[repeat(auto-fit,minmax(300px,1fr))] gap-4">
                         <div v-for="feature in FEATURES" :key="feature.key" class="flex flex-col gap-2.5 rounded-lg border border-border p-6">
                             <!-- eslint-disable-next-line vue/no-v-html -- static icon markup from FEATURES above -->
                             <svg class="h-6 w-6 text-text" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" v-html="feature.svg" />
-                            <h3 class="text-[17px] font-semibold">{{ t(`landing.features.${feature.key}.title`) }}</h3>
-                            <p :class="BODY">{{ t(`landing.features.${feature.key}.body`) }}</p>
+                            <h3 class="text-[17px] font-semibold">{{ L.features[feature.key].title }}</h3>
+                            <p :class="BODY">{{ L.features[feature.key].body }}</p>
                         </div>
                     </div>
                 </div>
@@ -291,13 +289,13 @@ const PRIMARY_LINK =
 
             <!-- How it works -->
             <section id="how" :class="CONTAINER" class="py-[88px]">
-                <p :class="EYEBROW">{{ t('landing.how.eyebrow') }}</p>
-                <h2 :class="H2">{{ t('landing.how.title') }}</h2>
+                <p :class="EYEBROW">{{ L.how.eyebrow }}</p>
+                <h2 :class="H2">{{ L.how.title }}</h2>
                 <ol class="mt-12 grid grid-cols-[repeat(auto-fit,minmax(280px,1fr))] gap-8">
                     <li v-for="(step, index) in STEPS" :key="step" class="flex flex-col gap-3 border-t-2 border-text pt-5">
                         <span class="font-mono text-[13px] text-muted">{{ String(index + 1).padStart(2, '0') }}</span>
-                        <h3 class="text-xl font-semibold">{{ t(`landing.how.${step}.title`) }}</h3>
-                        <p :class="BODY">{{ t(`landing.how.${step}.body`) }}</p>
+                        <h3 class="text-xl font-semibold">{{ L.how[step].title }}</h3>
+                        <p :class="BODY">{{ L.how[step].body }}</p>
                     </li>
                 </ol>
             </section>
@@ -306,13 +304,13 @@ const PRIMARY_LINK =
             <section id="statuses" class="border-y border-border bg-surface">
                 <div :class="CONTAINER" class="flex flex-wrap items-center gap-10 py-[72px]">
                     <div class="flex-[1_1_380px]">
-                        <p :class="EYEBROW">{{ t('landing.statuses.eyebrow') }}</p>
-                        <h2 class="mb-3 mt-2 text-[length:clamp(26px,3vw,34px)] font-bold leading-[1.2] tracking-[-0.02em]">{{ t('landing.statuses.title') }}</h2>
-                        <p class="text-base leading-[1.6] text-muted">{{ t('landing.statuses.body') }}</p>
+                        <p :class="EYEBROW">{{ L.statuses.eyebrow }}</p>
+                        <h2 class="mb-3 mt-2 text-[length:clamp(26px,3vw,34px)] font-bold leading-[1.2] tracking-[-0.02em]">{{ L.statuses.title }}</h2>
+                        <p class="text-base leading-[1.6] text-muted">{{ L.statuses.body }}</p>
                     </div>
                     <ul class="flex flex-[1_1_420px] flex-wrap gap-2.5">
                         <li v-for="state in STATES" :key="state" class="rounded px-3 text-sm font-medium" :class="PILL[state]">
-                            {{ t(`calendar.state.${state}`) }}
+                            {{ L.calendar.state[state] }}
                         </li>
                     </ul>
                 </div>
@@ -321,13 +319,13 @@ const PRIMARY_LINK =
             <!-- Teams -->
             <section id="teams" :class="CONTAINER" class="flex flex-wrap gap-12 py-[88px]">
                 <div class="flex-[1_1_360px]">
-                    <p :class="EYEBROW">{{ t('landing.teams.eyebrow') }}</p>
-                    <h2 :class="H2">{{ t('landing.teams.title') }}</h2>
+                    <p :class="EYEBROW">{{ L.teams.eyebrow }}</p>
+                    <h2 :class="H2">{{ L.teams.title }}</h2>
                 </div>
                 <div class="grid flex-[1_1_480px] grid-cols-[repeat(auto-fit,minmax(220px,1fr))] gap-x-8 gap-y-7">
                     <div v-for="point in TEAM_POINTS" :key="point">
-                        <h3 class="mb-1.5 text-base font-semibold">{{ t(`landing.teams.${point}.title`) }}</h3>
-                        <p :class="BODY">{{ t(`landing.teams.${point}.body`) }}</p>
+                        <h3 class="mb-1.5 text-base font-semibold">{{ L.teams[point].title }}</h3>
+                        <p :class="BODY">{{ L.teams[point].body }}</p>
                     </div>
                 </div>
             </section>
@@ -336,11 +334,11 @@ const PRIMARY_LINK =
             <section class="bg-nav">
                 <div :class="CONTAINER" class="flex flex-wrap items-center justify-between gap-8 py-20">
                     <div class="flex-[1_1_480px]">
-                        <h2 class="text-[length:clamp(28px,3.4vw,40px)] font-bold leading-[1.15] tracking-[-0.02em] text-on-nav">{{ t('landing.cta.title') }}</h2>
-                        <p class="mt-3 text-[17px] leading-[1.55] text-nav-text">{{ t('landing.cta.body') }}</p>
+                        <h2 class="text-[length:clamp(28px,3.4vw,40px)] font-bold leading-[1.15] tracking-[-0.02em] text-on-nav">{{ L.cta.title }}</h2>
+                        <p class="mt-3 text-[17px] leading-[1.55] text-nav-text">{{ L.cta.body }}</p>
                     </div>
                     <a data-test="final-cta" :href="ctaHref" :class="PRIMARY_LINK" class="px-[26px] py-[15px] focus-visible:ring-offset-nav">
-                        {{ signedIn ? t('landing.cta.buttonApp') : t('landing.cta.button') }}
+                        {{ signedIn ? L.cta.buttonApp : L.cta.button }}
                     </a>
                 </div>
             </section>
@@ -348,10 +346,10 @@ const PRIMARY_LINK =
 
         <footer class="border-t border-nav-border bg-nav text-[13px] text-nav-muted">
             <div :class="CONTAINER" class="flex flex-wrap items-center justify-between gap-x-6 gap-y-2 py-7">
-                <span>{{ t('landing.footer.copyright', { year }) }}</span>
-                <nav class="flex gap-5" :aria-label="t('landing.footer.legal')">
-                    <a data-test="footer-terms" :href="toApp('/terms')" class="hover:text-on-nav focus-visible:underline">{{ t('landing.footer.terms') }}</a>
-                    <a data-test="footer-privacy" :href="toApp('/privacy')" class="hover:text-on-nav focus-visible:underline">{{ t('landing.footer.privacy') }}</a>
+                <span>{{ L.footer.copyright(year) }}</span>
+                <nav class="flex gap-5" :aria-label="L.footer.legal">
+                    <a data-test="footer-terms" :href="toApp('/terms')" class="hover:text-on-nav focus-visible:underline">{{ L.footer.terms }}</a>
+                    <a data-test="footer-privacy" :href="toApp('/privacy')" class="hover:text-on-nav focus-visible:underline">{{ L.footer.privacy }}</a>
                 </nav>
             </div>
         </footer>

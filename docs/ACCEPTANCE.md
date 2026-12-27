@@ -424,10 +424,16 @@ Tailwind classes — see above):
 
 Expected:
 - Signed out, `/` is the landing page, not a redirect to `/login`; the
-  header offers "Войти" / "Создать аккаунт", and both calls to action go to
+  header offers "Sign in" / "Create account", and both calls to action go to
   `/register`.
+- The landing page is English only, with no language switcher, whatever the
+  browser language or the language saved on this device (set it to Russian
+  and reload `/`). Its links carry no `?lang=`. `/terms` and `/privacy` are
+  English only too, with no switcher. The sign-in and sign-up screens have no
+  switcher either: they open in the saved language, else the browser's, else
+  English. The language is changed inside the app, after sign-in.
 - Signed in, `/` still shows the landing page, but the header and both
-  calls to action say "Открыть календарь" and go to `/calendar`.
+  calls to action say "Open calendar" and go to `/calendar`.
 - A password login and a social login both land on `/calendar`, never on
   `/`. `SocialLoginTest` covers the redirect URL; the browser hop itself is
   not covered.

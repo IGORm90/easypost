@@ -42,18 +42,6 @@ function storeLocale(locale: SupportedLocale): void {
     }
 }
 
-// The landing page lives on another host in production, so it cannot share
-// this origin's localStorage; its links to the app carry `?lang=xx` instead.
-function readLinkedLocale(): SupportedLocale | null {
-    try {
-        const linked = new URLSearchParams(window.location.search).get('lang');
-
-        return isSupported(linked) ? linked : null;
-    } catch {
-        return null;
-    }
-}
-
 function detectLocale(): SupportedLocale {
     const stored = readStoredLocale();
 
@@ -61,18 +49,12 @@ function detectLocale(): SupportedLocale {
         return stored;
     }
 
-    const linked = readLinkedLocale();
-
-    if (linked !== null) {
-        // Remembered now: the SPA drops the query on its first navigation.
-        storeLocale(linked);
-
-        return linked;
-    }
-
     const browserLocale = navigator.language.slice(0, 2);
 
-    return isSupported(browserLocale) ? browserLocale : 'ru';
+    // English, not Russian, for a browser language we have no messages for: the
+    // landing page is English-only and the guest screens have no switcher, so
+    // this is the only language such a visitor can be given without asking.
+    return isSupported(browserLocale) ? browserLocale : 'en';
 }
 
 /**

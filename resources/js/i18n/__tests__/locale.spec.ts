@@ -39,12 +39,16 @@ describe('initial interface language', () => {
         expect(i18n.global.locale.value).toBe('en');
     });
 
-    it('falls back to ru when the browser language is not supported', async () => {
+    // The landing page is English-only and has no hand-off of a language, so a
+    // visitor whose browser we have no messages for arrives at sign-up with no
+    // switcher on the guest screens: English is the language they can most
+    // plausibly read.
+    it('falls back to en when the browser language is not supported', async () => {
         browserLanguage('de-DE');
 
         const { i18n } = await loadModule();
 
-        expect(i18n.global.locale.value).toBe('ru');
+        expect(i18n.global.locale.value).toBe('en');
     });
 
     it('ignores a saved value the app has no messages for', async () => {
@@ -56,33 +60,14 @@ describe('initial interface language', () => {
         expect(i18n.global.locale.value).toBe('en');
     });
 
-    it('takes the language a link from the landing page carries when nothing was chosen here', async () => {
+    it('does not let a ?lang= query choose the language', async () => {
         browserLanguage('ru-RU');
         window.history.replaceState({}, '', '/register?lang=en');
 
         const { i18n } = await loadModule();
 
-        expect(i18n.global.locale.value).toBe('en');
-        // Kept, so it survives the SPA navigating on and dropping the query.
-        expect(localStorage.getItem('easypost.locale')).toBe('en');
-    });
-
-    it('lets a choice already made on this device win over the link', async () => {
-        localStorage.setItem('easypost.locale', 'ru');
-        window.history.replaceState({}, '', '/register?lang=en');
-
-        const { i18n } = await loadModule();
-
         expect(i18n.global.locale.value).toBe('ru');
-    });
-
-    it('ignores an unsupported language in the link', async () => {
-        browserLanguage('en-US');
-        window.history.replaceState({}, '', '/register?lang=de');
-
-        const { i18n } = await loadModule();
-
-        expect(i18n.global.locale.value).toBe('en');
+        expect(localStorage.getItem('easypost.locale')).toBeNull();
     });
 
     it('survives localStorage throwing', async () => {

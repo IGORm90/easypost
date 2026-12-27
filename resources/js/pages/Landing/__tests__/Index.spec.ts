@@ -4,6 +4,7 @@ import Landing from '../Index.vue';
 import { useAuthStore } from '../../../stores/auth';
 import { i18n } from '../../../i18n';
 import LanguageSwitcher from '../../../components/LanguageSwitcher.vue';
+import { LANDING } from '../../../content/landing';
 
 /**
  * The public landing page at `/` (design variant A, «Кобальт — календарь
@@ -50,31 +51,31 @@ it('leads with the product promise as the page heading', () => {
     const h1 = w.findAll('h1');
 
     expect(h1).toHaveLength(1);
-    expect(h1[0].text()).toBe(i18n.global.t('landing.hero.title'));
+    expect(h1[0].text()).toBe(LANDING.hero.title);
 });
 
 it('offers a signed-out visitor sign-in and sign-up, and sends the main call to action to sign-up', () => {
     const w = mountLanding();
 
     const header = w.get('header');
-    expect(header.find('a[href="/login?lang=ru"]').exists()).toBe(true);
-    expect(header.find('a[href="/register?lang=ru"]').exists()).toBe(true);
-    expect(header.find('a[href="/calendar?lang=ru"]').exists()).toBe(false);
+    expect(header.find('a[href="/login"]').exists()).toBe(true);
+    expect(header.find('a[href="/register"]').exists()).toBe(true);
+    expect(header.find('a[href="/calendar"]').exists()).toBe(false);
 
-    expect(w.get('[data-test="hero-cta"]').attributes('href')).toBe('/register?lang=ru');
-    expect(w.get('[data-test="final-cta"]').attributes('href')).toBe('/register?lang=ru');
+    expect(w.get('[data-test="hero-cta"]').attributes('href')).toBe('/register');
+    expect(w.get('[data-test="final-cta"]').attributes('href')).toBe('/register');
 });
 
 it('sends a signed-in member to their calendar instead of the auth forms', () => {
     const w = mountLanding({ signedIn: true });
 
     const header = w.get('header');
-    expect(header.find('a[href="/calendar?lang=ru"]').exists()).toBe(true);
-    expect(header.find('a[href="/login?lang=ru"]').exists()).toBe(false);
-    expect(header.find('a[href="/register?lang=ru"]').exists()).toBe(false);
+    expect(header.find('a[href="/calendar"]').exists()).toBe(true);
+    expect(header.find('a[href="/login"]').exists()).toBe(false);
+    expect(header.find('a[href="/register"]').exists()).toBe(false);
 
-    expect(w.get('[data-test="hero-cta"]').attributes('href')).toBe('/calendar?lang=ru');
-    expect(w.get('[data-test="final-cta"]').attributes('href')).toBe('/calendar?lang=ru');
+    expect(w.get('[data-test="hero-cta"]').attributes('href')).toBe('/calendar');
+    expect(w.get('[data-test="final-cta"]').attributes('href')).toBe('/calendar');
 });
 
 it('keeps the header out of the primary budget so the hero call to action is the one blue element on screen', () => {
@@ -104,7 +105,7 @@ it('shows every post state the calendar can show, labelled with the calendar\'s 
     const statuses = w.get('section#statuses').text();
 
     for (const state of ['DRAFT', 'SCHEDULED', 'QUEUE', 'PUBLISHED', 'ERROR']) {
-        expect(statuses).toContain(i18n.global.t(`calendar.state.${state}`));
+        expect(statuses).toContain(LANDING.calendar.state[state as keyof typeof LANDING.calendar.state]);
     }
 });
 
@@ -114,15 +115,18 @@ it('describes the calendar mock-up for assistive technology rather than reading 
     const mock = w.get('[data-test="hero-mockup"]');
 
     expect(mock.attributes('role')).toBe('img');
-    expect(mock.attributes('aria-label')).toBe(i18n.global.t('landing.mockup.label'));
+    expect(mock.attributes('aria-label')).toBe(LANDING.mockup.label);
 });
 
-it('renders in English as well', () => {
-    i18n.global.locale.value = 'en';
+// The language is chosen inside the app, after sign-in. The landing page is
+// English whatever this device remembers or the browser asks for.
+it('stays English while the interface language is Russian', () => {
+    i18n.global.locale.value = 'ru';
     const w = mountLanding();
 
-    expect(w.get('h1').text()).toBe(i18n.global.t('landing.hero.title'));
-    expect(w.get('h1').text()).not.toBe('landing.hero.title');
+    expect(w.get('h1').text()).toBe('Write a post once — it goes out on every channel on time');
+    expect(w.get('header').text()).toContain('Create account');
+    expect(w.text()).not.toMatch(/[А-Яа-яЁё]/);
 });
 
 it('keeps the light palette of the design even when the app is in the dark theme', () => {
@@ -138,35 +142,26 @@ it('labels the mock-up\'s cards with the short wording the narrow day cells fit'
 
     const mock = w.get('[data-test="hero-mockup"]').text();
 
-    expect(mock).toContain(i18n.global.t('landing.mockup.states.ERROR'));
-    expect(mock).not.toContain(i18n.global.t('calendar.state.ERROR'));
+    expect(mock).toContain(LANDING.mockup.states.ERROR);
+    expect(mock).not.toContain(LANDING.calendar.state.ERROR);
 });
 
 
-it('puts a language switcher in the header that does not try to save to a profile', () => {
-    const switcher = mountLanding().get('header').findComponent(LanguageSwitcher);
-
-    expect(switcher.exists()).toBe(true);
-    // This host has no session: a profile save from here could only fail.
-    expect(switcher.props('persist')).toBe(false);
+it('offers no language switcher', () => {
+    expect(mountLanding().findComponent(LanguageSwitcher).exists()).toBe(false);
 });
 
-it('hands the chosen language to the app in every link that leaves the page', async () => {
+it('sends every link that leaves the page to the app without a language in the query', () => {
     const w = mountLanding();
+    const hrefs = w.findAll('a').map((a) => a.attributes('href') ?? '');
 
-    i18n.global.locale.value = 'en';
-    await w.vm.$nextTick();
-
-    expect(w.find('header a[href="/login?lang=en"]').exists()).toBe(true);
-    expect(w.find('header a[href="/register?lang=en"]').exists()).toBe(true);
-    expect(w.get('[data-test="hero-cta"]').attributes('href')).toBe('/register?lang=en');
-    expect(w.get('[data-test="final-cta"]').attributes('href')).toBe('/register?lang=en');
+    expect(hrefs.filter((href) => href.includes('lang='))).toEqual([]);
 });
 
-it('links the footer to the terms and the privacy policy, carrying the chosen language', () => {
+it('links the footer to the terms and the privacy policy', () => {
     const w = mountLanding();
     const hrefs = w.findAll('footer a').map((a) => a.attributes('href'));
 
-    expect(hrefs).toContain('/terms?lang=ru');
-    expect(hrefs).toContain('/privacy?lang=ru');
+    expect(hrefs).toContain('/terms');
+    expect(hrefs).toContain('/privacy');
 });
