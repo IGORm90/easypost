@@ -440,6 +440,13 @@ Expected:
 - The header's section links scroll to their sections. At phone width the
   header wraps, the mock-up's sidebar is hidden and its week grid scrolls
   sideways inside its own box instead of widening the page.
+- The page names the networks a new customer can connect, and marks the rest
+  "Coming soon". That split is edited by hand in
+  `resources/js/components/previews/landingNetworks.ts`: compare it with what
+  a fresh organization is offered under **Channels** on the production install
+  (`SOCIAL_RESTRICTED_PROVIDERS` and missing credentials both hide a network).
+  `landingNetworks.spec.ts` only checks that no network is forgotten and that
+  character and plan limits match the PHP.
 - The landing page is checked visually only here: `Landing/Index.spec.ts`
   covers its links, wording and primary budget, not how it looks.
 

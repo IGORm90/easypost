@@ -1,15 +1,17 @@
 <script setup lang="ts">
-import { computed } from 'vue';
+import { computed, ref } from 'vue';
 import { useAuthStore } from '../../stores/auth';
 import { appUrl } from '../../utils/appOrigin';
 import { LANDING as L } from '../../content/landing';
+import { AVAILABLE_NETWORKS, UPCOMING_NETWORKS } from '../../components/previews/landingNetworks';
+import { resolveProviderIcon } from '../../components/previews/registry';
 
 /**
- * The public landing page at `/` — design variant A («Кобальт —
- * календарь в герое») from the «EasyPost — лендинг, варианты» canvas,
- * ported one-to-one: sizes, spacing and type are the design's own values,
- * written as arbitrary Tailwind values where the default scale has no
- * exact match, and every colour is a token.
+ * The public landing page at `/` — variant D of the «EasyPost — новый лендинг,
+ * варианты» canvas: the network marks over a centred heading, a large calendar
+ * mock-up, three alternating feature rows, then the networks, the plans and the
+ * questions. Sizes and spacing are the design's own values, written as arbitrary
+ * Tailwind values where the default scale has no match; every colour is a token.
  *
  * It is the only page both a signed-out visitor and a signed-in member
  * see (the route is neither `requiresAuth` nor `guestOnly`), so the one
@@ -20,13 +22,16 @@ import { LANDING as L } from '../../content/landing';
  * plain data in content/landing.ts, not in the vue-i18n catalogs. The language
  * is chosen inside the app, so nothing here switches it or hands it over.
  *
+ * Which networks are listed is decided in previews/landingNetworks.ts; this page
+ * only loops over the two lists.
+ *
  * The design exists in the light palette only. `theme-light` on the root
  * keeps it light when the app's theme has put `.dark` on <html> — see
  * the `.theme-light` selector in app.css.
  *
  * color.md §3.1: the header's sign-up link is the secondary style, so the
  * hero button is the single primary element in the first viewport, and
- * the closing call to action is the only other one, a full scroll away.
+ * the closing call to action is the only other one, several scrolls away.
  */
 const auth = useAuthStore();
 
@@ -44,312 +49,300 @@ const toApp = (path: string) => `${appOrigin}${path}`;
 const ctaHref = computed(() => toApp(signedIn.value ? '/calendar' : '/register'));
 const year = new Date().getFullYear();
 
-const SECTIONS = ['features', 'how', 'statuses', 'teams'] as const;
+const SECTIONS = ['features', 'channels', 'plans', 'faq'] as const;
+const [FREE] = L.plans.items;
+const NETWORK_NAMES = AVAILABLE_NETWORKS.map((network) => network.name).join(', ');
 
 type MockState = 'DRAFT' | 'SCHEDULED' | 'QUEUE' | 'PUBLISHED' | 'ERROR';
 
-const STATES: MockState[] = ['DRAFT', 'SCHEDULED', 'QUEUE', 'PUBLISHED', 'ERROR'];
-
-/*
- * The mock-up's cards, as the design draws them. A finished outcome
- * (published, failed) tints the whole card and names the state in plain
- * text; an in-flight one stays on the surface with a small 11px tag. The
- * app's own Badge is deliberately not used here: at 12px, semibold, with
- * a border and no wrapping it is wider than a day column of this
- * mock-up, and the long "Ошибка публикации" spilled out of its cell.
- */
-const CARD: Record<MockState, string> = {
-    PUBLISHED: 'border-success-border bg-success-soft text-success',
-    ERROR: 'border-danger-border bg-danger-soft text-danger',
-    SCHEDULED: 'border-border bg-surface',
-    QUEUE: 'border-warning-border bg-surface',
-    DRAFT: 'border-dashed border-border-strong bg-surface',
-};
-
-const TAG: Partial<Record<MockState, string>> = {
+/** A state's tint, shared by the calendar's cards and the status list (color.md §3.2: always with its name). */
+const TONE: Record<MockState, string> = {
+    DRAFT: 'bg-accent-soft text-accent',
     SCHEDULED: 'bg-primary-soft text-primary-hover',
     QUEUE: 'bg-warning-soft text-warning',
-    DRAFT: 'bg-accent-soft text-accent',
+    PUBLISHED: 'bg-success-soft text-success',
+    ERROR: 'bg-danger-soft text-danger',
 };
 
-/** The status strip's pills: the design's 14px size, bordered for the three color.md gives a border to. */
-const PILL: Record<MockState, string> = {
-    DRAFT: 'bg-accent-soft py-2 text-accent',
-    SCHEDULED: 'bg-primary-soft py-2 text-primary-hover',
-    QUEUE: 'border border-warning-border bg-warning-soft py-[7px] text-warning',
-    PUBLISHED: 'border border-success-border bg-success-soft py-[7px] text-success',
-    ERROR: 'border border-danger-border bg-danger-soft py-[7px] text-danger',
-};
+/** One character per weekday, Monday first; a dot is an empty day. */
+const PLAN_KEY: Record<string, MockState> = { p: 'PUBLISHED', q: 'QUEUE', s: 'SCHEDULED', e: 'ERROR', d: 'DRAFT' };
 
-/** Thursday — the mock-up's "today" column. */
-const TODAY = 3;
-const DAYS = [0, 1, 2, 3, 4, 5, 6];
-
-interface MockPost {
-    day: number;
-    time: string;
-    state: MockState;
-}
-
-const LANES: Array<{ network: 'tg' | 'bs'; channel: 'news' | 'social' | 'announcements'; posts: MockPost[] }> = [
-    {
-        network: 'tg',
-        channel: 'news',
-        posts: [
-            { day: 0, time: '10:00', state: 'PUBLISHED' },
-            { day: 2, time: '12:30', state: 'PUBLISHED' },
-            { day: 3, time: '18:00', state: 'SCHEDULED' },
-            { day: 4, time: '10:00', state: 'SCHEDULED' },
-        ],
-    },
-    {
-        network: 'bs',
-        channel: 'social',
-        posts: [
-            { day: 0, time: '10:00', state: 'PUBLISHED' },
-            { day: 1, time: '15:00', state: 'ERROR' },
-            { day: 3, time: '18:00', state: 'QUEUE' },
-            { day: 5, time: '—', state: 'DRAFT' },
-        ],
-    },
-    {
-        network: 'tg',
-        channel: 'announcements',
-        posts: [
-            { day: 1, time: '09:00', state: 'PUBLISHED' },
-            { day: 3, time: '20:00', state: 'SCHEDULED' },
-            { day: 5, time: '12:00', state: 'SCHEDULED' },
-        ],
-    },
+const LANE_PLANS = [
+    { channel: 'Studio news', time: '10:00', week: 'p.qs.s.' },
+    { channel: 'studio.social', time: '18:00', week: 'pp.s..s' },
+    { channel: 'clay.studio', time: '12:30', week: '.p.s.s.' },
+    { channel: 'Anna Clay', time: '09:00', week: 'e..s..d' },
+    { channel: 'studio.clay', time: '19:00', week: '.p..s..' },
 ];
 
-const CELLS = LANES.map((lane, row) => ({
-    ...lane,
-    last: row === LANES.length - 1,
-    cells: DAYS.map((day) => ({ day, post: lane.posts.find((post) => post.day === day) })),
+// Rows follow the available networks, so a network moved to "coming soon"
+// cannot stay behind in the picture of the product.
+const LANES = AVAILABLE_NETWORKS.slice(0, LANE_PLANS.length).map((network, index) => ({
+    ...LANE_PLANS[index],
+    icon: resolveProviderIcon(network.id),
+    cells: [...LANE_PLANS[index].week].map((key) => PLAN_KEY[key] ?? null),
 }));
 
-/** The design's icons, element for element. Static markup only — nothing user-supplied reaches v-html. */
-const FEATURES = [
-    { key: 'calendar', svg: '<rect x="3" y="4" width="18" height="17" rx="2"/><path d="M3 9h18M8 2v4M16 2v4"/>' },
-    { key: 'variants', svg: '<path d="M4 6h16M4 12h10M4 18h7"/><path d="M17 15l3 3-3 3"/>' },
-    { key: 'threads', svg: '<rect x="4" y="3" width="16" height="5" rx="1.5"/><rect x="4" y="10" width="16" height="5" rx="1.5"/><rect x="4" y="17" width="10" height="4" rx="1.5"/>' },
-    { key: 'slots', svg: '<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>' },
-    { key: 'media', svg: '<rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="9" cy="9" r="2"/><path d="M21 15l-5-5L5 21"/>' },
-    { key: 'presets', svg: '<path d="M4 7h11M4 12h16M4 17h8"/>' },
-] as const;
+const LOG_STATES: Array<{ post: keyof typeof L.features.statuses.posts; state: MockState }> = [
+    { post: 'week', state: 'PUBLISHED' },
+    { post: 'question', state: 'QUEUE' },
+    { post: 'openDay', state: 'SCHEDULED' },
+    { post: 'story', state: 'ERROR' },
+];
 
-const STEPS = ['connect', 'write', 'schedule'] as const;
-const TEAM_POINTS = ['organizations', 'invites', 'filters', 'share'] as const;
+const LOG = LOG_STATES.map((entry, index) => ({
+    ...entry,
+    icon: resolveProviderIcon(AVAILABLE_NETWORKS[index % AVAILABLE_NETWORKS.length].id),
+}));
+
+const chosenSlot = ref(1);
 
 const CONTAINER = 'mx-auto w-full max-w-[1200px] px-6';
-const EYEBROW = 'font-mono text-xs text-muted';
-const H2 = 'mt-2 text-[length:clamp(28px,3.4vw,40px)] font-bold leading-[1.15] tracking-[-0.02em]';
-const BODY = 'text-[15px] leading-[1.55] text-muted';
-const PRIMARY_LINK =
-    'inline-flex items-center rounded-xl bg-primary text-base font-semibold text-on-primary hover:bg-primary-hover focus:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2';
+const H2 = 'text-[length:clamp(32px,3.8vw,50px)] font-bold leading-[1.08] tracking-[-0.03em] [text-wrap:balance]';
+const LEAD = 'text-lg leading-normal text-muted';
+const FOCUS = 'focus:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2';
+const PRIMARY_LINK = `inline-flex items-center rounded-xl bg-primary px-[30px] py-4 text-lg font-semibold text-on-primary hover:bg-primary-hover ${FOCUS}`;
+const SECONDARY_LINK = `rounded-xl border border-border-strong bg-surface px-4 py-[11px] text-[15px] font-semibold text-text hover:bg-surface-2 ${FOCUS}`;
 </script>
 
 <template>
-    <div class="theme-light min-h-screen bg-bg font-sans text-text">
-        <header class="border-b border-border bg-surface">
-            <div :class="CONTAINER" class="flex flex-wrap items-center gap-x-8 gap-y-4 py-4">
-                <a href="#top" class="flex items-center gap-2.5 text-text">
-                    <span class="flex h-8 w-8 items-center justify-center rounded-xl bg-nav">
-                        <svg class="h-[18px] w-[18px] text-on-nav" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                            <path d="M4 12h10" /><path d="M10 6l6 6-6 6" /><path d="M20 5v14" />
-                        </svg>
-                    </span>
-                    <span class="text-lg font-bold tracking-[-0.01em]">{{ L.app.name }}</span>
+    <div class="theme-light min-h-screen bg-surface font-sans text-text">
+        <header id="top" :class="CONTAINER" class="flex flex-wrap items-center gap-x-7 gap-y-2 py-[18px]">
+            <a href="#top" class="rounded text-[19px] font-bold tracking-[-0.01em] text-text" :class="FOCUS">{{ L.app.name }}</a>
+            <nav :aria-label="L.nav.label" class="order-last flex w-full flex-wrap gap-x-7 md:order-none md:w-auto md:flex-auto md:justify-center">
+                <a v-for="section in SECTIONS" :key="section" :href="`#${section}`" class="rounded py-[11px] text-[15px] text-muted hover:text-text" :class="FOCUS">
+                    {{ L.nav[section] }}
                 </a>
-                <nav :aria-label="L.nav.label" class="flex flex-auto flex-wrap gap-x-6 gap-y-1">
-                    <a v-for="section in SECTIONS" :key="section" :href="`#${section}`" class="py-3 text-sm text-muted hover:text-text">
-                        {{ L.nav[section] }}
-                    </a>
-                </nav>
-                <div class="flex items-center gap-2">
-                    <template v-if="signedIn">
-                        <a :href="toApp('/calendar')" class="rounded-xl border border-border-strong bg-surface px-4 py-[11px] text-sm font-semibold text-text hover:bg-surface-2">
-                            {{ L.nav.openApp }}
-                        </a>
-                    </template>
-                    <template v-else>
-                        <a :href="toApp('/login')" class="px-3.5 py-3 text-sm font-medium text-muted hover:text-text">{{ L.nav.login }}</a>
-                        <a :href="toApp('/register')" class="rounded-xl border border-border-strong bg-surface px-4 py-[11px] text-sm font-semibold text-text hover:bg-surface-2">
-                            {{ L.nav.signup }}
-                        </a>
-                    </template>
-                </div>
+            </nav>
+            <div class="ml-auto flex items-center gap-2 md:ml-0">
+                <a v-if="signedIn" :href="toApp('/calendar')" :class="SECONDARY_LINK">{{ L.nav.openApp }}</a>
+                <template v-else>
+                    <a :href="toApp('/login')" class="rounded px-3 py-[11px] text-[15px] text-muted hover:text-text" :class="FOCUS">{{ L.nav.login }}</a>
+                    <a :href="toApp('/register')" :class="SECONDARY_LINK">{{ L.nav.signup }}</a>
+                </template>
             </div>
         </header>
 
         <main>
-            <!-- Hero -->
-            <section id="top" :class="CONTAINER" class="pb-14 pt-20">
-                <div class="flex flex-col items-center gap-5 text-center">
-                    <p class="flex flex-wrap items-center justify-center gap-2.5 font-mono text-xs text-muted">
-                        <span v-for="network in L.hero.networks.split(', ')" :key="network" class="rounded border border-border-strong bg-surface px-2 py-1">{{ network }}</span>
-                        <span>{{ L.hero.eyebrow }}</span>
-                    </p>
-                    <h1 class="max-w-[900px] text-[length:clamp(36px,5.4vw,64px)] font-bold leading-[1.05] tracking-[-0.025em]">
+            <!-- Hero: the mock-up straddles the white ground and the grey one below it. -->
+            <section class="relative">
+                <div class="absolute inset-x-0 bottom-0 h-[240px] bg-bg" aria-hidden="true" />
+                <div :class="CONTAINER" class="relative pt-14 text-center md:pt-[72px]">
+                    <div data-test="hero-networks" role="img" :aria-label="NETWORK_NAMES" class="flex justify-center gap-[18px]">
+                        <component :is="resolveProviderIcon(network.id)" v-for="network in AVAILABLE_NETWORKS" :key="network.id" class="h-9 w-9 text-accent" />
+                    </div>
+                    <h1 class="mx-auto mt-[30px] max-w-[940px] text-[length:clamp(38px,5.6vw,76px)] font-bold leading-[1.03] tracking-[-0.035em] [text-wrap:balance]">
                         {{ L.hero.title }}
                     </h1>
-                    <p class="max-w-[640px] text-[19px] leading-[1.55] text-muted">{{ L.hero.lead }}</p>
-                    <div class="mt-2 flex flex-wrap justify-center gap-3">
-                        <a data-test="hero-cta" :href="ctaHref" :class="PRIMARY_LINK" class="px-[22px] py-3.5">
-                            {{ signedIn ? L.hero.ctaApp : L.hero.cta }}
-                        </a>
-                        <a href="#how" class="rounded-xl border border-border-strong bg-surface px-[22px] py-[13px] text-base font-semibold text-text hover:bg-surface-2">
-                            {{ L.hero.secondary }}
-                        </a>
-                    </div>
-                </div>
+                    <p class="mx-auto mt-6 max-w-[620px] text-xl leading-normal text-muted [text-wrap:balance]">{{ L.hero.lead }}</p>
+                    <a data-test="hero-cta" :href="ctaHref" :class="PRIMARY_LINK" class="mt-8">{{ signedIn ? L.hero.ctaApp : L.hero.cta }}</a>
+                    <p data-test="hero-note" class="mt-3.5 text-[15px] text-muted">{{ L.hero.note(FREE.channels, FREE.postsPerMonth) }}</p>
 
-                <!-- Product mock-up: the calendar's "by channel" view -->
-                <div
-                    data-test="hero-mockup"
-                    role="img"
-                    :aria-label="L.mockup.label"
-                    class="mt-14 flex overflow-hidden rounded-2xl border border-border bg-surface text-left shadow-2xl"
-                >
-                    <div class="hidden w-[220px] flex-none flex-col gap-1 bg-nav px-3.5 py-5 text-[13px] text-nav-text md:flex">
-                        <div class="px-2.5 pb-4 text-[15px] font-bold text-on-nav">{{ L.app.name }}</div>
-                        <div class="rounded-xl bg-nav-active px-2.5 py-[9px] text-on-nav">{{ L.mockup.sidebar.calendar }}</div>
-                        <div class="px-2.5 py-[9px]">{{ L.mockup.sidebar.channels }}</div>
-                        <div class="px-2.5 py-[9px]">{{ L.mockup.sidebar.media }}</div>
-                        <div class="px-2.5 py-[9px]">{{ L.mockup.sidebar.team }}</div>
-                        <div class="px-2.5 pb-1.5 pt-[18px] text-[11px] font-semibold uppercase tracking-[0.08em] text-nav-muted">{{ L.mockup.sidebar.settings }}</div>
-                        <div class="px-2.5 py-[9px]">{{ L.mockup.sidebar.sets }}</div>
-                        <div class="px-2.5 py-[9px]">{{ L.mockup.sidebar.signatures }}</div>
-                    </div>
-                    <div class="flex min-w-0 flex-1 flex-col gap-4 px-7 py-6">
-                        <div class="flex flex-wrap items-end justify-between gap-3">
-                            <div>
-                                <div class="font-mono text-xs text-muted">{{ L.mockup.week }}</div>
-                                <div class="mt-1 text-[22px] font-semibold tracking-[-0.01em]">{{ L.mockup.sidebar.calendar }}</div>
-                            </div>
-                            <div class="flex flex-wrap items-center gap-2">
-                                <div class="flex overflow-hidden rounded-xl border border-border-strong text-xs">
-                                    <span class="bg-surface-2 px-2.5 py-[7px] font-semibold">{{ L.calendar.mode.channels }}</span>
-                                    <span class="border-l border-border-strong px-2.5 py-[7px] text-muted">{{ L.calendar.mode.grid }}</span>
-                                    <span class="border-l border-border-strong px-2.5 py-[7px] text-muted">{{ L.calendar.mode.list }}</span>
-                                </div>
-                                <span class="rounded-xl bg-accent-soft px-3 py-[7px] text-xs font-semibold text-accent">+ {{ L.calendar.newPost }}</span>
-                            </div>
+                    <!-- Product mock-up: the calendar's "by channel" view -->
+                    <div
+                        data-test="hero-mockup"
+                        role="img"
+                        :aria-label="L.mockup.label"
+                        class="mt-[60px] flex overflow-hidden rounded-2xl border border-border-strong bg-surface text-left shadow-2xl"
+                    >
+                        <div class="hidden w-[190px] flex-none flex-col gap-1 bg-nav px-3.5 py-[22px] text-sm text-nav-text md:flex">
+                            <span class="px-2.5 pb-3.5 text-base font-bold text-on-nav">{{ L.app.name }}</span>
+                            <span class="rounded-xl bg-nav-active px-2.5 py-[9px] text-on-nav">{{ L.mockup.sidebar.calendar }}</span>
+                            <span class="px-2.5 py-[9px]">{{ L.mockup.sidebar.channels }}</span>
+                            <span class="px-2.5 py-[9px]">{{ L.mockup.sidebar.media }}</span>
+                            <span class="px-2.5 py-[9px]">{{ L.mockup.sidebar.team }}</span>
                         </div>
-                        <div class="overflow-x-auto">
-                            <div class="grid min-w-[720px] grid-cols-[150px_repeat(7,minmax(0,1fr))] overflow-hidden rounded-lg border border-border text-xs">
-                                <div class="border-b border-border bg-surface-2 px-2.5 py-2" />
+                        <div class="min-w-0 flex-1 overflow-x-auto px-5 py-[22px] md:px-6">
+                            <div class="min-w-[760px]">
+                                <div class="mb-4 flex items-center justify-between">
+                                    <span class="text-[21px] font-semibold">{{ L.mockup.sidebar.calendar }}</span>
+                                    <span class="font-mono text-sm font-medium text-muted">{{ L.mockup.week }}</span>
+                                </div>
+                                <div class="grid grid-cols-[150px_repeat(7,minmax(0,1fr))] border-b border-border text-[13px] text-muted">
+                                    <span />
+                                    <span v-for="day in L.mockup.days" :key="day" class="px-2 py-1.5">{{ day }}</span>
+                                </div>
                                 <div
-                                    v-for="day in DAYS"
-                                    :key="`d-${day}`"
-                                    class="border-b border-l border-border p-2"
-                                    :class="day === TODAY ? 'bg-primary-soft font-semibold text-primary-hover' : 'bg-surface-2 text-muted'"
+                                    v-for="lane in LANES"
+                                    :key="lane.channel"
+                                    data-test="mock-lane"
+                                    class="grid grid-cols-[150px_repeat(7,minmax(0,1fr))] border-b border-border last:border-b-0"
                                 >
-                                    {{ L.mockup.days[day] }} <span class="font-mono">{{ 16 + day }}</span>
-                                </div>
-                                <template v-for="lane in CELLS" :key="lane.channel">
-                                    <div class="flex items-center gap-2 p-2.5" :class="lane.last ? '' : 'border-b border-border'">
-                                        <span class="flex h-6 w-6 flex-none items-center justify-center rounded bg-accent-soft text-[10px] font-bold text-accent">
-                                            {{ L.mockup.networkShort[lane.network] }}
+                                    <span class="flex items-center gap-2.5 text-sm font-medium">
+                                        <component :is="lane.icon" class="h-5 w-5 flex-none text-accent" />
+                                        {{ lane.channel }}
+                                    </span>
+                                    <span v-for="(state, day) in lane.cells" :key="day" class="h-[58px] border-l border-border p-[5px]">
+                                        <span v-if="state" class="block h-full rounded px-1.5 py-[5px] text-[11px] leading-[1.45]" :class="TONE[state]">
+                                            <span class="block font-mono text-xs font-medium">{{ lane.time }}</span>{{ L.mockup.states[state] }}
                                         </span>
-                                        <span class="truncate font-medium">{{ L.mockup.channels[lane.channel] }}</span>
-                                    </div>
-                                    <div v-for="cell in lane.cells" :key="`${lane.channel}-${cell.day}`" class="border-l border-border p-1.5" :class="lane.last ? '' : 'border-b'">
-                                        <div v-if="cell.post" class="rounded-xl border p-1.5" :class="CARD[cell.post.state]">
-                                            <div class="font-mono text-[11px]" :class="TAG[cell.post.state] ? 'text-muted' : ''">{{ cell.post.time }}</div>
-                                            <span v-if="TAG[cell.post.state]" class="rounded px-1 py-px text-[11px]" :class="TAG[cell.post.state]">
-                                                {{ L.mockup.states[cell.post.state] }}
-                                            </span>
-                                            <template v-else>{{ L.mockup.states[cell.post.state] }}</template>
-                                        </div>
-                                    </div>
-                                </template>
+                                    </span>
+                                </div>
                             </div>
                         </div>
                     </div>
                 </div>
             </section>
 
-            <!-- Features -->
-            <section id="features" class="border-y border-border bg-surface">
-                <div :class="CONTAINER" class="py-[88px]">
-                    <p :class="EYEBROW">{{ L.features.eyebrow }}</p>
-                    <h2 :class="H2" class="max-w-[680px]">{{ L.features.title }}</h2>
-                    <div class="mt-12 grid grid-cols-[repeat(auto-fit,minmax(300px,1fr))] gap-4">
-                        <div v-for="feature in FEATURES" :key="feature.key" class="flex flex-col gap-2.5 rounded-lg border border-border p-6">
-                            <!-- eslint-disable-next-line vue/no-v-html -- static icon markup from FEATURES above -->
-                            <svg class="h-6 w-6 text-text" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" v-html="feature.svg" />
-                            <h3 class="text-[17px] font-semibold">{{ L.features[feature.key].title }}</h3>
-                            <p :class="BODY">{{ L.features[feature.key].body }}</p>
+            <!-- Features: text and picture swap sides on wide screens; on a phone the text always comes first. -->
+            <section id="features" class="bg-bg">
+                <div :class="CONTAINER" class="flex flex-col gap-20 py-20 lg:gap-28 lg:py-[120px]">
+                    <div class="grid items-center gap-10 lg:grid-cols-[minmax(0,5fr)_minmax(0,6fr)] lg:gap-20">
+                        <div>
+                            <h2 :class="H2">{{ L.features.variants.title }}</h2>
+                            <p class="mt-5" :class="LEAD">{{ L.features.variants.body }}</p>
+                            <a href="#channels" class="mt-4 inline-block rounded py-2.5 text-[17px] font-semibold text-text underline underline-offset-[5px]" :class="FOCUS">
+                                {{ L.features.variants.link }}
+                            </a>
+                        </div>
+                        <div class="flex min-w-0 flex-col gap-2.5">
+                            <p class="rounded-lg bg-nav px-5 py-[18px] text-[17px] text-on-nav">{{ L.features.variants.example }}</p>
+                            <ul class="flex flex-col gap-2.5 pl-5 sm:pl-9">
+                                <li
+                                    v-for="network in AVAILABLE_NETWORKS"
+                                    :key="network.id"
+                                    class="flex items-center gap-3.5 rounded-lg border border-border bg-surface px-[18px] py-3.5 text-base"
+                                >
+                                    <component :is="resolveProviderIcon(network.id)" class="h-6 w-6 flex-none text-accent" />
+                                    <span class="min-w-0 flex-1"><span class="sr-only">{{ network.name }}: </span>{{ network.variant }}</span>
+                                    <span class="flex-none font-mono text-[13px] font-medium text-muted">{{ L.features.variants.limit(network.maxCharacters) }}</span>
+                                </li>
+                            </ul>
+                        </div>
+                    </div>
+
+                    <div class="grid items-center gap-10 lg:grid-cols-[minmax(0,6fr)_minmax(0,5fr)] lg:gap-20">
+                        <div class="lg:order-last">
+                            <h2 :class="H2">{{ L.features.slots.title }}</h2>
+                            <p class="mt-5" :class="LEAD">{{ L.features.slots.body }}</p>
+                        </div>
+                        <div class="min-w-0 rounded-2xl border border-border bg-surface p-5 sm:p-[26px]">
+                            <p class="text-[17px] font-semibold">{{ L.features.slots.heading }}</p>
+                            <!-- A chosen slot is a state, not an action: a firm edge and weight, no blue (color.md §3.1). -->
+                            <div class="mt-4 grid grid-cols-2 gap-2 sm:grid-cols-3">
+                                <button
+                                    v-for="(time, index) in L.features.slots.times"
+                                    :key="time"
+                                    data-test="slot"
+                                    type="button"
+                                    :aria-pressed="chosenSlot === index"
+                                    class="min-h-[48px] rounded-xl border font-mono text-base"
+                                    :class="[FOCUS, chosenSlot === index ? 'border-text bg-bg font-medium text-text' : 'border-border-strong bg-surface text-muted hover:text-text']"
+                                    @click="chosenSlot = index"
+                                >
+                                    {{ time }}
+                                </button>
+                            </div>
+                            <p class="mt-[18px] flex justify-between gap-5 border-t border-border pt-[18px] text-base">
+                                <span class="text-muted">{{ L.features.slots.goesOut }}</span>
+                                <span data-test="slot-chosen" class="font-semibold" aria-live="polite">{{ L.features.slots.times[chosenSlot] }}</span>
+                            </p>
+                        </div>
+                    </div>
+
+                    <div class="grid items-center gap-10 lg:grid-cols-[minmax(0,5fr)_minmax(0,6fr)] lg:gap-20">
+                        <div>
+                            <h2 :class="H2">{{ L.features.statuses.title }}</h2>
+                            <p class="mt-5" :class="LEAD">{{ L.features.statuses.body }}</p>
+                        </div>
+                        <ul class="min-w-0 divide-y divide-border overflow-hidden rounded-2xl border border-border bg-surface text-base">
+                            <li v-for="entry in LOG" :key="entry.post" class="flex flex-wrap items-center gap-x-3.5 gap-y-2 px-5 py-[17px]">
+                                <component :is="entry.icon" class="h-[22px] w-[22px] flex-none text-accent" />
+                                <span class="min-w-[180px] flex-1">{{ L.features.statuses.posts[entry.post] }}</span>
+                                <span class="rounded px-2.5 py-1 text-sm font-medium" :class="TONE[entry.state]">{{ L.calendar.state[entry.state] }}</span>
+                            </li>
+                        </ul>
+                    </div>
+                </div>
+            </section>
+
+            <!-- Networks -->
+            <section id="channels" :class="CONTAINER" class="py-20 lg:py-28">
+                <div class="text-center">
+                    <h2 :class="H2">{{ L.channels.title }}</h2>
+                    <p class="mt-4" :class="LEAD">{{ L.channels.lead }}</p>
+                </div>
+                <ul class="mt-12 grid grid-cols-[repeat(auto-fit,minmax(min(100%,200px),1fr))] gap-3.5">
+                    <li
+                        v-for="network in AVAILABLE_NETWORKS"
+                        :key="network.id"
+                        data-test="network-available"
+                        class="flex flex-col items-center rounded-lg border border-border-strong bg-surface px-4 pb-[26px] pt-[30px] text-center"
+                    >
+                        <component :is="resolveProviderIcon(network.id)" class="h-[52px] w-[52px] text-accent" />
+                        <h3 class="mt-4 text-xl font-semibold">{{ network.name }}</h3>
+                        <p class="mt-1 text-[15px] leading-normal text-muted [text-wrap:balance]">{{ network.about }}</p>
+                    </li>
+                </ul>
+                <ul class="mt-3.5 grid grid-cols-[repeat(auto-fit,minmax(min(100%,280px),1fr))] gap-3.5">
+                    <li
+                        v-for="network in UPCOMING_NETWORKS"
+                        :key="network.id"
+                        data-test="network-upcoming"
+                        class="flex items-center gap-3.5 rounded-lg border border-dashed border-border-strong bg-surface-2 px-[22px] py-[18px] text-[17px]"
+                    >
+                        <component :is="resolveProviderIcon(network.id)" class="h-[26px] w-[26px] flex-none text-accent" />
+                        <span class="flex-1 font-medium">{{ network.name }}</span>
+                        <span class="text-[15px] text-muted">{{ L.channels.soon }}</span>
+                    </li>
+                </ul>
+            </section>
+
+            <!-- Plans -->
+            <section id="plans" class="bg-bg">
+                <div :class="CONTAINER" class="py-20 lg:py-28">
+                    <h2 :class="H2" class="text-center">{{ L.plans.title }}</h2>
+                    <div class="mt-12 grid grid-cols-[repeat(auto-fit,minmax(min(100%,300px),1fr))] gap-4">
+                        <div v-for="plan in L.plans.items" :key="plan.name" class="rounded-2xl border border-border-strong bg-surface p-[30px] text-[17px]">
+                            <h3 class="text-[28px] font-bold tracking-[-0.02em]">{{ plan.name }}</h3>
+                            <p class="mt-1 text-muted">{{ plan.audience }}</p>
+                            <ul class="mt-[22px] flex flex-col gap-2.5 border-t border-border pt-[18px]">
+                                <li>{{ L.plans.channels(plan.channels) }}</li>
+                                <li>{{ L.plans.posts(plan.postsPerMonth) }}</li>
+                                <li>{{ L.plans.media(plan.mediaMb) }}</li>
+                            </ul>
                         </div>
                     </div>
                 </div>
             </section>
 
-            <!-- How it works -->
-            <section id="how" :class="CONTAINER" class="py-[88px]">
-                <p :class="EYEBROW">{{ L.how.eyebrow }}</p>
-                <h2 :class="H2">{{ L.how.title }}</h2>
-                <ol class="mt-12 grid grid-cols-[repeat(auto-fit,minmax(280px,1fr))] gap-8">
-                    <li v-for="(step, index) in STEPS" :key="step" class="flex flex-col gap-3 border-t-2 border-text pt-5">
-                        <span class="font-mono text-[13px] text-muted">{{ String(index + 1).padStart(2, '0') }}</span>
-                        <h3 class="text-xl font-semibold">{{ L.how[step].title }}</h3>
-                        <p :class="BODY">{{ L.how[step].body }}</p>
-                    </li>
-                </ol>
-            </section>
-
-            <!-- Statuses -->
-            <section id="statuses" class="border-y border-border bg-surface">
-                <div :class="CONTAINER" class="flex flex-wrap items-center gap-10 py-[72px]">
-                    <div class="flex-[1_1_380px]">
-                        <p :class="EYEBROW">{{ L.statuses.eyebrow }}</p>
-                        <h2 class="mb-3 mt-2 text-[length:clamp(26px,3vw,34px)] font-bold leading-[1.2] tracking-[-0.02em]">{{ L.statuses.title }}</h2>
-                        <p class="text-base leading-[1.6] text-muted">{{ L.statuses.body }}</p>
-                    </div>
-                    <ul class="flex flex-[1_1_420px] flex-wrap gap-2.5">
-                        <li v-for="state in STATES" :key="state" class="rounded px-3 text-sm font-medium" :class="PILL[state]">
-                            {{ L.calendar.state[state] }}
-                        </li>
-                    </ul>
-                </div>
-            </section>
-
-            <!-- Teams -->
-            <section id="teams" :class="CONTAINER" class="flex flex-wrap gap-12 py-[88px]">
-                <div class="flex-[1_1_360px]">
-                    <p :class="EYEBROW">{{ L.teams.eyebrow }}</p>
-                    <h2 :class="H2">{{ L.teams.title }}</h2>
-                </div>
-                <div class="grid flex-[1_1_480px] grid-cols-[repeat(auto-fit,minmax(220px,1fr))] gap-x-8 gap-y-7">
-                    <div v-for="point in TEAM_POINTS" :key="point">
-                        <h3 class="mb-1.5 text-base font-semibold">{{ L.teams[point].title }}</h3>
-                        <p :class="BODY">{{ L.teams[point].body }}</p>
-                    </div>
+            <!-- Questions -->
+            <section id="faq" :class="CONTAINER" class="grid gap-8 py-20 lg:grid-cols-[minmax(0,1fr)_minmax(0,2fr)] lg:gap-20 lg:py-28">
+                <h2 :class="H2">{{ L.faq.title }}</h2>
+                <div class="border-t-2 border-text">
+                    <!-- Native disclosures: keyboard, find-in-page and screen readers work without any script. -->
+                    <details v-for="(item, index) in L.faq.items" :key="item.q" :open="index === 0" class="group border-b border-border-strong">
+                        <summary
+                            class="flex cursor-pointer list-none items-center justify-between gap-5 rounded py-5 text-[19px] font-semibold [&::-webkit-details-marker]:hidden"
+                            :class="FOCUS"
+                        >
+                            {{ item.q }}
+                            <svg class="h-[22px] w-[22px] flex-none text-muted" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true">
+                                <path d="M5 12h14" /><path class="group-open:hidden" d="M12 5v14" />
+                            </svg>
+                        </summary>
+                        <p class="pb-6 pr-12 text-[17px] leading-normal text-muted">{{ item.a }}</p>
+                    </details>
                 </div>
             </section>
 
             <!-- Closing call to action -->
             <section class="bg-nav">
-                <div :class="CONTAINER" class="flex flex-wrap items-center justify-between gap-8 py-20">
-                    <div class="flex-[1_1_480px]">
-                        <h2 class="text-[length:clamp(28px,3.4vw,40px)] font-bold leading-[1.15] tracking-[-0.02em] text-on-nav">{{ L.cta.title }}</h2>
-                        <p class="mt-3 text-[17px] leading-[1.55] text-nav-text">{{ L.cta.body }}</p>
-                    </div>
-                    <a data-test="final-cta" :href="ctaHref" :class="PRIMARY_LINK" class="px-[26px] py-[15px] focus-visible:ring-offset-nav">
+                <div :class="CONTAINER" class="py-20 text-center lg:py-[104px]">
+                    <h2 class="mx-auto max-w-[760px] text-[length:clamp(36px,5vw,64px)] font-bold leading-[1.04] tracking-[-0.035em] text-on-nav [text-wrap:balance]">{{ L.cta.title }}</h2>
+                    <a data-test="final-cta" :href="ctaHref" :class="PRIMARY_LINK" class="mt-[34px] focus-visible:ring-offset-nav">
                         {{ signedIn ? L.cta.buttonApp : L.cta.button }}
                     </a>
                 </div>
             </section>
         </main>
 
-        <footer class="border-t border-nav-border bg-nav text-[13px] text-nav-muted">
-            <div :class="CONTAINER" class="flex flex-wrap items-center justify-between gap-x-6 gap-y-2 py-7">
+        <footer class="border-t border-nav-border bg-nav text-sm text-nav-muted">
+            <div :class="CONTAINER" class="flex flex-wrap items-center justify-between gap-x-6 gap-y-1 py-[18px]">
                 <span>{{ L.footer.copyright(year) }}</span>
-                <nav class="flex gap-5" :aria-label="L.footer.legal">
-                    <a data-test="footer-terms" :href="toApp('/terms')" class="hover:text-on-nav focus-visible:underline">{{ L.footer.terms }}</a>
-                    <a data-test="footer-privacy" :href="toApp('/privacy')" class="hover:text-on-nav focus-visible:underline">{{ L.footer.privacy }}</a>
+                <nav class="flex flex-wrap gap-x-6" :aria-label="L.footer.legal">
+                    <a data-test="footer-terms" :href="toApp('/terms')" class="py-3 text-nav-text hover:text-on-nav focus-visible:underline">{{ L.footer.terms }}</a>
+                    <a data-test="footer-privacy" :href="toApp('/privacy')" class="py-3 text-nav-text hover:text-on-nav focus-visible:underline">{{ L.footer.privacy }}</a>
                 </nav>
             </div>
         </footer>

@@ -5,10 +5,11 @@ import { useAuthStore } from '../../../stores/auth';
 import { i18n } from '../../../i18n';
 import LanguageSwitcher from '../../../components/LanguageSwitcher.vue';
 import { LANDING } from '../../../content/landing';
+import { AVAILABLE_NETWORKS, UPCOMING_NETWORKS } from '../../../components/previews/landingNetworks';
 
 /**
- * The public landing page at `/` (design variant A, «Кобальт — календарь
- * в герое»). It is the one page in the SPA that a signed-out visitor and
+ * The public landing page at `/` (variant D of the «EasyPost — новый лендинг,
+ * варианты» canvas). It is the one page in the SPA that a signed-out visitor and
  * a signed-in member both see, so the only thing that changes between
  * them is where the header sends them.
  */
@@ -93,20 +94,76 @@ it('links every header section to a section that exists on the page', () => {
 
     const anchors = w.get('header nav').findAll('a').map((a) => a.attributes('href'));
 
-    expect(anchors).toEqual(['#features', '#how', '#statuses', '#teams']);
+    expect(anchors).toEqual(['#features', '#channels', '#plans', '#faq']);
     for (const href of anchors) {
         expect(w.find(`section${href}`).exists()).toBe(true);
     }
 });
 
-it('shows every post state the calendar can show, labelled with the calendar\'s own wording', () => {
-    const w = mountLanding();
+it('lists every available network as a card, and every upcoming one marked as coming soon', () => {
+    const channels = mountLanding().get('section#channels');
+    const available = channels.findAll('[data-test="network-available"]');
+    const upcoming = channels.findAll('[data-test="network-upcoming"]');
 
-    const statuses = w.get('section#statuses').text();
+    expect(available.map((card) => card.get('h3').text())).toEqual(AVAILABLE_NETWORKS.map((network) => network.name));
+    expect(upcoming).toHaveLength(UPCOMING_NETWORKS.length);
+    upcoming.forEach((card, index) => {
+        expect(card.text()).toContain(UPCOMING_NETWORKS[index].name);
+        expect(card.text()).toContain(LANDING.channels.soon);
+    });
+});
 
-    for (const state of ['DRAFT', 'SCHEDULED', 'QUEUE', 'PUBLISHED', 'ERROR']) {
-        expect(statuses).toContain(LANDING.calendar.state[state as keyof typeof LANDING.calendar.state]);
+it('names the available networks once for assistive technology above the heading', () => {
+    const marks = mountLanding().get('[data-test="hero-networks"]');
+
+    expect(marks.attributes('role')).toBe('img');
+    expect(marks.attributes('aria-label')).toBe(AVAILABLE_NETWORKS.map((network) => network.name).join(', '));
+});
+
+it('draws no more calendar rows than there are available networks', () => {
+    const lanes = mountLanding().findAll('[data-test="mock-lane"]');
+
+    expect(lanes.length).toBeGreaterThan(0);
+    expect(lanes.length).toBeLessThanOrEqual(AVAILABLE_NETWORKS.length);
+});
+
+it('names post states with the calendar\'s own wording', () => {
+    const features = mountLanding().get('section#features').text();
+
+    for (const state of ['SCHEDULED', 'QUEUE', 'PUBLISHED', 'ERROR'] as const) {
+        expect(features).toContain(LANDING.calendar.state[state]);
     }
+});
+
+it('lets the visitor pick a slot in the scheduling example', async () => {
+    const w = mountLanding();
+    const slots = w.findAll('[data-test="slot"]');
+
+    await slots[3].trigger('click');
+
+    expect(slots.map((slot) => slot.attributes('aria-pressed'))).toEqual(slots.map((_, index) => String(index === 3)));
+    expect(w.get('[data-test="slot-chosen"]').text()).toContain(LANDING.features.slots.times[3]);
+});
+
+it('quotes the free plan under the main call to action from the same figures as the plans', () => {
+    const [free] = LANDING.plans.items;
+
+    expect(mountLanding().get('[data-test="hero-note"]').text()).toBe(LANDING.hero.note(free.channels, free.postsPerMonth));
+});
+
+it('shows every plan with its limits and no price', () => {
+    const plans = mountLanding().get('section#plans');
+
+    expect(plans.findAll('h3').map((h) => h.text())).toEqual(LANDING.plans.items.map((plan) => plan.name));
+    // Prices are not decided and billing does not exist: a figure here would be invented.
+    expect(plans.text()).not.toMatch(/[$€₽]|\[/);
+});
+
+it('answers questions in native disclosures, the first one open', () => {
+    const items = mountLanding().get('section#faq').findAll('details');
+
+    expect(items).toHaveLength(LANDING.faq.items.length);
+    expect(items.map((item) => item.attributes('open') !== undefined)).toEqual(items.map((_, index) => index === 0));
 });
 
 it('describes the calendar mock-up for assistive technology rather than reading out its grid', () => {
@@ -124,7 +181,7 @@ it('stays English while the interface language is Russian', () => {
     i18n.global.locale.value = 'ru';
     const w = mountLanding();
 
-    expect(w.get('h1').text()).toBe('Write a post once — it goes out on every channel on time');
+    expect(w.get('h1').text()).toBe('One post for all your channels');
     expect(w.get('header').text()).toContain('Create account');
     expect(w.text()).not.toMatch(/[А-Яа-яЁё]/);
 });

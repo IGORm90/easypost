@@ -4,6 +4,10 @@
  * sign-in), so its text lives here as plain data instead of in the vue-i18n
  * catalogs, where LocaleParityTest would demand a Russian twin for every key.
  *
+ * What the page says about each network is in
+ * components/previews/landingNetworks.ts, the only place provider identifiers
+ * may appear.
+ *
  * `app` and `calendar` repeat the few strings the page borrows from the app's
  * own catalogs: those follow the visitor's interface language, and the landing
  * page must not.
@@ -12,37 +16,24 @@ export const LANDING = {
     nav: {
         label: 'Sections',
         features: 'Features',
-        how: 'How it works',
-        statuses: 'Statuses',
-        teams: 'For teams',
+        channels: 'Channels',
+        plans: 'Plans',
+        faq: 'FAQ',
         login: 'Sign in',
         signup: 'Create account',
         openApp: 'Open calendar',
     },
     hero: {
-        // One string, split into badges by the page: a bare quoted network name would trip
-        // the provider-isolation guard, which cannot tell copy from a per-provider branch.
-        networks: 'Telegram, Bluesky',
-        eyebrow: '· a post scheduler for teams',
-        title: 'Write a post once — it goes out on every channel on time',
-        lead: 'EasyPost puts your Telegram and Bluesky channels into a single week: write the text, adjust a version for each network, pick a free slot — and watch the post publish.',
+        title: 'One post for all your channels',
+        lead: 'Write it once, adjust it for each network and pick a time. EasyPost publishes it for you.',
         cta: 'Create account',
         ctaApp: 'Open calendar',
-        secondary: 'How it works',
+        note: (channels: number, posts: number) => `The Free plan covers ${channels} channels and ${posts} posts a month`,
     },
     mockup: {
         label: 'The EasyPost calendar: a row per channel across the days of the week, with posts in different states',
-        week: 'Week 47 · Nov 16–22, 2026',
-        days: ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'],
-        channels: {
-            news: 'Studio news',
-            social: 'studio.bsky.social',
-            announcements: 'Announcements',
-        },
-        networkShort: {
-            tg: 'TG',
-            bs: 'BS',
-        },
+        week: 'Dec 28 – Jan 3',
+        days: ['Mon 28', 'Tue 29', 'Wed 30', 'Thu 31', 'Fri 1', 'Sat 2', 'Sun 3'],
         states: {
             DRAFT: 'Draft',
             SCHEDULED: 'Scheduled',
@@ -55,83 +46,79 @@ export const LANDING = {
             channels: 'Channels',
             media: 'Media library',
             team: 'Team',
-            settings: 'Settings',
-            sets: 'Sets',
-            signatures: 'Signatures',
         },
     },
     features: {
-        eyebrow: 'Features',
-        title: 'Everything you need to run several channels without spreadsheets and reminders',
-        calendar: {
-            title: 'Calendar by channel',
-            body: 'A row for every channel, seven days across. Gaps in the schedule show up at a glance, no filters needed.',
-        },
         variants: {
-            title: 'A version for each network',
-            body: 'One shared text — shorten it for Bluesky, extend it for Telegram. Edits don\'t scatter across copies.',
-        },
-        threads: {
-            title: 'Threads',
-            body: 'Split a long thought into a chain of posts — EasyPost publishes them in order, each replying to the last.',
+            title: 'One text, a version for every network',
+            body: 'Write the shared post, then change it only where you need to: shorter for one network, more formal for another. Limits are counted as you type.',
+            link: 'See the available networks',
+            example: 'Our studio is open to everyone this Saturday, 11 to 5. No booking needed.',
+            limit: (characters: number) => `up to ${characters}`,
         },
         slots: {
-            title: 'Free slots',
-            body: 'Set a channel\'s posting times for each weekday — the editor suggests the nearest free ones.',
+            title: 'The right time is already there',
+            body: 'Set the posting hours for a channel once, and the editor suggests the nearest free slots. You can also enter your own time, repeat a post or publish it right away.',
+            heading: 'When to publish',
+            times: ['Mon 18:00', 'Tue 10:00', 'Tue 18:00', 'Wed 12:30', 'Thu 10:00', 'Fri 18:00'],
+            goesOut: 'Goes out',
         },
-        media: {
-            title: 'Media library',
-            body: 'Images are uploaded once and kept in the organization. You can also import them by link.',
-        },
-        presets: {
-            title: 'Sets and signatures',
-            body: 'Save frequent channel combinations and a closing signature — and stop rebuilding them every time.',
-        },
-    },
-    how: {
-        eyebrow: 'How it works',
-        title: 'Three steps to your first post',
-        connect: {
-            title: 'Connect your channels',
-            body: 'A bot for a Telegram channel, a sign-in for Bluesky. If access expires, the channel says “Reconnection required” instead of quietly going silent.',
-        },
-        write: {
-            title: 'Write the post',
-            body: 'Tick the channels, write the shared text and, if needed, adjust the version for a particular network. The preview is right beside it.',
-        },
-        schedule: {
-            title: 'Schedule it',
-            body: 'Pick a free slot or your own time. Repeat the post — or publish it right now.',
+        statuses: {
+            title: 'See what went out and what didn\'t',
+            body: 'Every post has a status, and failed ones are gathered in a single list. You find out about a problem before your followers do.',
+            posts: {
+                week: 'Studio hours this week',
+                question: 'Ever wanted to try a pottery wheel?',
+                openDay: 'Open day on Saturday',
+                story: 'How we grew from a single wheel',
+            },
         },
     },
-    statuses: {
-        eyebrow: 'Statuses',
-        title: 'See what is happening to every post',
-        body: 'If a publication fails, you learn it from the calendar, not from your followers. Failures are gathered in one list you can open with a single click.',
+    channels: {
+        title: 'Where you can publish',
+        lead: 'Connect these networks today. More are on the way.',
+        soon: 'Coming soon',
     },
-    teams: {
-        eyebrow: 'For teams and agencies',
-        title: 'Every client is its own organization',
-        organizations: {
-            title: 'Organizations',
-            body: 'One organization\'s channels, posts and media are never visible in another. Switch between them from the menu.',
-        },
-        invites: {
-            title: 'Invitations',
-            body: 'Invite an editor by email — they only see your organization.',
-        },
-        filters: {
-            title: 'Clients and tags',
-            body: 'Filter the calendar by client or tag to see only what matters.',
-        },
-        share: {
-            title: 'Public link',
-            body: 'Send a post for approval to someone without an account.',
-        },
+    plans: {
+        title: 'Plans',
+        // The limits are config/plans.php's, checked by landingNetworks.spec.ts. No
+        // prices: none are decided, and the app has no billing.
+        items: [
+            { name: 'Free', audience: 'To try it out', channels: 2, postsPerMonth: 30, mediaMb: 200 },
+            { name: 'Standard', audience: 'For your own business', channels: 10, postsPerMonth: 500, mediaMb: 5000 },
+            { name: 'Pro', audience: 'For agencies and teams', channels: 50, postsPerMonth: null, mediaMb: 50000 },
+        ],
+        channels: (count: number) => `${count} channels`,
+        posts: (count: number | null) => (count === null ? 'Unlimited posts' : `${count} posts a month`),
+        media: (mb: number) => `${mb >= 1000 ? `${mb / 1000} GB` : `${mb} MB`} of media`,
+    },
+    faq: {
+        title: 'Questions and answers',
+        items: [
+            {
+                q: 'Why is TikTok in private mode?',
+                a: 'Until TikTok has reviewed our app, videos published through it are visible only to their author. The restriction is lifted after the review.',
+            },
+            {
+                q: 'Do I have to share my social media passwords?',
+                a: 'No. Telegram posts go out through your own bot, Bluesky uses a separate app password, and you sign in to the other networks on their own sites. Access tokens are stored encrypted.',
+            },
+            {
+                q: 'Can each network get a different text?',
+                a: 'Yes. There is one shared text, and you can change it for any channel without affecting the others.',
+            },
+            {
+                q: 'What happens if a post fails to publish?',
+                a: 'The calendar marks it as “Publishing failed”, and the post appears in the list of errors.',
+            },
+            {
+                q: 'Can I keep several clients apart?',
+                a: 'Yes. Give each client an organization of its own: channels, posts and media are never visible in another one.',
+            },
+        ],
     },
     cta: {
-        title: 'Schedule your first week today',
-        body: 'Sign up with Google or by email. Channels connect in a couple of minutes.',
+        title: 'Plan next week today',
         button: 'Create account',
         buttonApp: 'Open calendar',
     },
@@ -145,12 +132,6 @@ export const LANDING = {
         name: 'EasyPost',
     },
     calendar: {
-        mode: {
-            channels: 'By channel',
-            grid: 'Grid',
-            list: 'List',
-        },
-        newPost: 'New post',
         state: {
             DRAFT: 'Draft',
             SCHEDULED: 'Scheduled',
