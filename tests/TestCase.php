@@ -4,6 +4,7 @@ namespace Tests;
 
 use App\Support\OrganizationContext;
 use Illuminate\Foundation\Testing\TestCase as BaseTestCase;
+use Tests\Support\ExclusiveFakeProvider;
 use Tests\Support\FakeProvider;
 use Tests\Support\PostSettingsFakeProvider;
 
@@ -39,5 +40,9 @@ abstract class TestCase extends BaseTestCase
         // another field. Registered here rather than ad hoc because both
         // the providers endpoint and post validation exercise it.
         config()->set('social.providers.post-settings-fake', PostSettingsFakeProvider::class);
+
+        // A network whose account only one organization may hold at a time
+        // (ExclusiveAccount) — see tests/Feature/Integrations/ExclusiveAccountTest.php.
+        config()->set('social.providers.exclusive-fake', ExclusiveFakeProvider::class);
     }
 }

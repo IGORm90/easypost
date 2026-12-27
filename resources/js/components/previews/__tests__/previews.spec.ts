@@ -5,6 +5,7 @@ import RedditPreview from '../RedditPreview.vue';
 import FacebookPagePreview from '../FacebookPagePreview.vue';
 import InstagramPreview from '../InstagramPreview.vue';
 import MetaThreadsPreview from '../MetaThreadsPreview.vue';
+import TikTokPreview from '../TikTokPreview.vue';
 import GenericPreview from '../GenericPreview.vue';
 import PreviewPane from '../PreviewPane.vue';
 
@@ -15,6 +16,7 @@ const ALL = [
     ['facebook-page', FacebookPagePreview],
     ['instagram', InstagramPreview],
     ['meta-threads', MetaThreadsPreview],
+    ['tiktok', TikTokPreview],
     ['generic', GenericPreview],
 ] as const;
 
@@ -148,4 +150,28 @@ it('PreviewPane falls back to GenericPreview for an unknown identifier', () => {
     });
 
     expect(w.findComponent(GenericPreview).exists()).toBe(true);
+});
+
+
+// --- What the TikTok preview says about itself ---------------------------
+// A video network: the caption is all the preview can show (PreviewSegment
+// carries no media), and it must not pretend otherwise.
+
+describe('tiktok preview', () => {
+    it('names the channel and shows the caption', () => {
+        const w = mount(TikTokPreview, {
+            props: { channelName: 'Maria Creator', channelPicture: null, segments: [{ content: 'Hello #first' }] },
+        });
+
+        expect(w.text()).toContain('Maria Creator');
+        expect(w.text()).toContain('Hello #first');
+    });
+
+    it('says the video itself is not drawn here, so a caption alone is not mistaken for the whole post', () => {
+        const w = mount(TikTokPreview, {
+            props: { channelName: 'Maria Creator', channelPicture: null, segments: [{ content: 'Hello' }] },
+        });
+
+        expect(w.find('[data-testid="tiktok-preview-video-note"]').exists()).toBe(true);
+    });
 });

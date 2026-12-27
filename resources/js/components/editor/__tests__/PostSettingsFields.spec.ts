@@ -157,3 +157,95 @@ describe('values', () => {
         expect(w.find('[data-field="flavour"]').attributes('required')).toBeUndefined();
     });
 });
+
+
+/**
+ * A `toggle` is a switch that starts OFF and stores a boolean. A network
+ * can require several of them per post — which interactions to allow,
+ * whether the post is a paid promotion, a confirmation the customer must
+ * give — and the same component renders them all, knowing nothing about
+ * which network asked.
+ */
+describe('toggles', () => {
+    const TOGGLES: ProviderPostSettingField[] = [
+        { key: 'title', type: 'text', required: false },
+        { key: 'allow_comment', type: 'toggle', required: false },
+        { key: 'commercial_disclosure', type: 'toggle', required: false },
+        { key: 'brand_organic', type: 'toggle', required: false, dependsOn: 'commercial_disclosure' },
+        { key: 'consent', type: 'toggle', required: true },
+    ];
+
+    function box(w: ReturnType<typeof mountFields>, key: string) {
+        return w.find(`input[type="checkbox"][data-field="${key}"]`);
+    }
+
+    it('renders a labelled switch that is off from the first render, without writing a default', async () => {
+        const w = mountFields(TOGGLES);
+        await flushPromises();
+
+        const control = box(w, 'allow_comment');
+        expect(control.exists()).toBe(true);
+        expect((control.element as HTMLInputElement).checked).toBe(false);
+        expect(w.find('label[for="post-setting-allow_comment"]').text().trim().length).toBeGreaterThan(0);
+        // Nothing was decided for the customer: mounting is not an answer.
+        expect(w.emitted('update:modelValue')).toBeUndefined();
+    });
+
+    it('turns on by storing a real boolean, and leaves every other key alone', async () => {
+        const w = mountFields(TOGGLES, { title: 'kept', other_key: 7 });
+        await flushPromises();
+
+        await box(w, 'allow_comment').setValue(true);
+
+        expect(w.emitted('update:modelValue')?.at(-1)).toEqual([{ title: 'kept', other_key: 7, allow_comment: true }]);
+    });
+
+    it('shows a switch as on when the post already has it on', async () => {
+        const w = mountFields(TOGGLES, { allow_comment: true });
+        await flushPromises();
+
+        expect((box(w, 'allow_comment').element as HTMLInputElement).checked).toBe(true);
+    });
+
+    it('does not let typing in a text field overwrite a switch with a string', async () => {
+        const w = mountFields(TOGGLES, { allow_comment: true });
+        await flushPromises();
+
+        await w.find('input[data-field="title"]').setValue('hello');
+
+        const last = w.emitted('update:modelValue')?.at(-1)?.[0] as Record<string, unknown>;
+        expect(last.allow_comment).toBe(true);
+        expect(last.title).toBe('hello');
+    });
+
+    it('marks a switch the customer must turn on as required for assistive technology', async () => {
+        const w = mountFields(TOGGLES);
+        await flushPromises();
+
+        expect(box(w, 'consent').attributes('aria-required')).toBe('true');
+        expect(box(w, 'allow_comment').attributes('aria-required')).toBeUndefined();
+    });
+
+    it('shows a switch that hangs off another one only while that one is on', async () => {
+        const w = mountFields(TOGGLES, {});
+        await flushPromises();
+
+        expect(box(w, 'brand_organic').exists()).toBe(false);
+
+        await box(w, 'commercial_disclosure').setValue(true);
+        await w.setProps({ modelValue: { commercial_disclosure: true } });
+
+        expect(box(w, 'brand_organic').exists()).toBe(true);
+    });
+
+    it('switches the dependent ones back off when the parent goes off, so a stale tick cannot label the post', async () => {
+        const w = mountFields(TOGGLES, { commercial_disclosure: true, brand_organic: true });
+        await flushPromises();
+
+        await box(w, 'commercial_disclosure').setValue(false);
+
+        const last = w.emitted('update:modelValue')?.at(-1)?.[0] as Record<string, unknown>;
+        expect(last.commercial_disclosure).toBe(false);
+        expect(last.brand_organic).toBe(false);
+    });
+});

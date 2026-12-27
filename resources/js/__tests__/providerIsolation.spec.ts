@@ -50,6 +50,7 @@ const PROVIDERS = [
     'slack',
     'twitter',
     'linkedin',
+    'tiktok',
     'reddit',
     'facebook-page',
     'instagram',

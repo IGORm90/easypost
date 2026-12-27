@@ -148,6 +148,27 @@ class IntegrationService
     }
 
     /**
+     * Whether ANOTHER organization already holds this account as a live
+     * channel. Only the live ones count: a channel an organization has
+     * disconnected (soft-deleted) no longer holds the account, so the
+     * account is free to move.
+     *
+     * The tenant scope is removed by name because the question is, by
+     * definition, about every organization but this one. Only a yes/no
+     * leaves this method: which workspace holds the account is not the
+     * asking organization's business.
+     */
+    public function isHeldByAnotherOrganization(Organization $org, string $providerIdentifier, string $internalId): bool
+    {
+        return Integration::query()
+            ->withoutGlobalScope('organization')
+            ->where('provider_identifier', $providerIdentifier)
+            ->where('internal_id', $internalId)
+            ->where('organization_id', '!=', $org->id)
+            ->exists();
+    }
+
+    /**
      * Connects several channels from one sign-in, all or nothing: the whole
      * set runs in one transaction, so when the plan limit is reached part
      * way through, the channels saved before it are rolled back with it.

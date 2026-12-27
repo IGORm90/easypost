@@ -683,7 +683,15 @@
         "flair_id": "Flair",
         "kind": "Post type",
         "url": "Link",
-        "reply_settings": "Who can reply"
+        "reply_settings": "Who can reply",
+        "privacy_level": "Who can see this video",
+        "allow_comment": "Allow comments",
+        "allow_duet": "Allow Duet",
+        "allow_stitch": "Allow Stitch",
+        "commercial_disclosure": "This video promotes a brand or product",
+        "brand_organic": "Your brand (promotional content)",
+        "brand_content": "Branded content (paid partnership)",
+        "consent": "I agree to upload this video and to the network's music usage and branded-content terms"
       }
     },
     "preview": "Preview",
@@ -771,6 +779,10 @@
     "meta-threads": {
       "kind": "Thread",
       "reply": "Reply"
+    },
+    "tiktok": {
+      "kind": "Video",
+      "videoNote": "Only the caption is shown here. The video itself is not part of this preview."
     }
   },
   "integrations": {

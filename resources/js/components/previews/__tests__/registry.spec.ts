@@ -5,6 +5,7 @@ import RedditPreview from '../RedditPreview.vue';
 import FacebookPagePreview from '../FacebookPagePreview.vue';
 import InstagramPreview from '../InstagramPreview.vue';
 import MetaThreadsPreview from '../MetaThreadsPreview.vue';
+import TikTokPreview from '../TikTokPreview.vue';
 import GenericPreview from '../GenericPreview.vue';
 import TelegramIcon from '../icons/TelegramIcon.vue';
 import BlueskyIcon from '../icons/BlueskyIcon.vue';
@@ -30,6 +31,7 @@ it('exposes every known provider identifier in the registry map', () => {
         'facebook-page': FacebookPagePreview,
         instagram: InstagramPreview,
         'meta-threads': MetaThreadsPreview,
+        tiktok: TikTokPreview,
     });
 });
 
@@ -55,6 +57,10 @@ it('resolvePreview("instagram") returns InstagramPreview', () => {
 
 it('resolvePreview("meta-threads") returns MetaThreadsPreview', () => {
     expect(resolvePreview('meta-threads')).toBe(MetaThreadsPreview);
+});
+
+it('resolvePreview("tiktok") returns TikTokPreview', () => {
+    expect(resolvePreview('tiktok')).toBe(TikTokPreview);
 });
 
 it('resolvePreview() defaults to GenericPreview for an unknown identifier', () => {

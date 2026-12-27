@@ -7,6 +7,7 @@ use App\Social\Providers\LinkedInProvider;
 use App\Social\Providers\RedditProvider;
 use App\Social\Providers\TelegramProvider;
 use App\Social\Providers\ThreadsProvider;
+use App\Social\Providers\TikTokProvider;
 
 return [
 
@@ -39,6 +40,7 @@ return [
         'instagram' => InstagramProvider::class,
         'meta-threads' => ThreadsProvider::class,
         'linkedin' => LinkedInProvider::class,
+        'tiktok' => TikTokProvider::class,
     ],
 
     /*

@@ -272,6 +272,48 @@ your own test accounts does not wait for it; acceptance does.
   cannot be reused. Access is vetted: it requires a registered legal
   entity, a business email, and a screencast of every use case for the
   Standard tier. A rejected app cannot apply again, and a new app is needed.
+- **TikTok** — Direct Post of one video to a creator account. Register an
+  app at [TikTok for Developers](https://developers.tiktok.com/), add the
+  **Login Kit** and **Content Posting API** products (turn on the *Direct
+  Post* switch), and register `INTEGRATIONS_REDIRECT_URL` as a redirect URI
+  (it must be `https`, with no query string). Then set `TIKTOK_CLIENT_KEY` and
+  `TIKTOK_CLIENT_SECRET` — TikTok calls the app's id a *client key*. "Connect"
+  opens TikTok's login in a new tab, with no modal. Things to know:
+  - **Until TikTok has audited the app, every post is private.** TikTok
+    accepts only "Only me" posts, from private accounts, for at most 5 users
+    in 24 hours. `TIKTOK_AUDITED=false` (the default) makes the editor offer
+    nothing else. Set it to `true` only after TikTok confirms the audit;
+    there is no documented audit process, so ask TikTok support first,
+    including whether a scheduler that replays settings chosen days earlier
+    is acceptable.
+  - **The app needs TikTok's review before anyone but its own testers can
+    connect.** Until then, list the provider in `SOCIAL_RESTRICTED_PROVIDERS`
+    and the organizations allowed to use it in `SOCIAL_RESTRICTED_ORGANIZATIONS`.
+    A review needs a public Privacy Policy and Terms of Service, an
+    ownership-verified website, and a demo video that shows every scope.
+  - **Local development needs a public `https` address**
+    (cloudflared, ngrok, ...) for `INTEGRATIONS_REDIRECT_URL`: TikTok
+    accepts no `http://localhost` redirect.
+  - Only `user.info.basic` and `video.publish` are requested. A customer who
+    unticks publishing on TikTok's consent screen cannot connect the channel.
+  - **One TikTok account belongs to one organization at a time.** TikTok's
+    refresh token rotates and is tied to the account, so a second
+    organization signing in would invalidate the first one's. The second
+    connection is refused until the first channel is disconnected.
+  - The editor takes exactly one MP4 (H.264) video up to 256 MB and a caption
+    of up to 2200 characters, counted the way TikTok counts (an emoji is two),
+    with no threads and no text-only posts. Photos are not built: TikTok
+    takes them only from a verified, non-redirecting URL prefix.
+  - **"Published" means TikTok accepted the video**, not that it finished
+    processing it (`docs/adr/0005-tiktok-release-is-acceptance.md`). A video
+    TikTok rejects later — moderation, a length the account may not post —
+    still shows as published, and a published post has no link.
+  - `TIKTOK_CHUNK_SIZE_BYTES`, `TIKTOK_STATUS_POLL_MAX_ATTEMPTS`,
+    `TIKTOK_STATUS_POLL_DELAY_SECONDS` and `TIKTOK_PUBLISH_BUDGET_SECONDS`
+    (10 MB, 12, 5 s, 75 s) bound the upload and the wait for TikTok's verdict
+    inside the 90 s publish job: a job killed at 90 s is run again and would
+    upload the video a second time. The 256 MB size cap is a placeholder until a
+    real upload has been timed — the upload itself is not bounded by any of these.
 - **Facebook Page** — register at
   [developers.facebook.com](https://developers.facebook.com/apps). Request
   `pages_show_list`, `pages_manage_posts` and `pages_read_engagement`; set

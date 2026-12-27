@@ -41,10 +41,15 @@ interface DeclaresPostSettings
      *
      * Keys of one entry:
      *   - `key`      — the `posts.settings` key this field writes.
-     *   - `type`     — 'text' | 'textarea' | 'select'. The editor's whole
-     *                  vocabulary; a provider needing a widget outside it
-     *                  is a reason to extend this list deliberately, not
-     *                  to smuggle provider-specific markup into the SPA.
+     *   - `type`     — 'text' | 'textarea' | 'select' | 'toggle'. The
+     *                  editor's whole vocabulary; a provider needing a
+     *                  widget outside it is a reason to extend this list
+     *                  deliberately, not to smuggle provider-specific
+     *                  markup into the SPA. A `toggle` is a switch that
+     *                  starts OFF and stores a boolean; "required" for a
+     *                  toggle means it must be switched ON (a confirmation
+     *                  the customer has to give), since off is already its
+     *                  answer from the first render.
      *   - `required` — whether a post to this network is invalid without
      *                  it. Enforced server-side regardless of what the
      *                  editor does with the flag.
@@ -64,7 +69,7 @@ interface DeclaresPostSettings
      *                  previously selected subreddit is not a valid
      *                  value, it is a rejected publish.
      *
-     * @return list<array{key: string, type: 'text'|'textarea'|'select', required: bool, rules: list<string>, option?: string, dependsOn?: string}>
+     * @return list<array{key: string, type: 'text'|'textarea'|'select'|'toggle', required: bool, rules: list<string>, option?: string, dependsOn?: string}>
      */
     public function postSettings(): array;
 }

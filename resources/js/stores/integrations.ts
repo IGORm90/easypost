@@ -48,11 +48,14 @@ export interface ProviderAuthField {
  */
 export interface ProviderPostSettingField {
     key: string;
-    type: 'text' | 'textarea' | 'select';
+    type: 'text' | 'textarea' | 'select' | 'toggle';
     required: boolean;
     /** For `select`: the SupportsOptions list the value is picked from. */
     option?: string;
-    /** Another field's key whose value this field's option list depends on. */
+    /**
+     * Another field's key this field hangs off. For a `select`, its option list depends on
+     * the parent's value; for a `toggle`, it is shown only while the parent switch is on.
+     */
     dependsOn?: string;
 }
 

@@ -142,6 +142,40 @@ saving should still work. Next, set `token_expires_at` to the past and run
 "Reconnection required". Reconnecting should clear it, and it should be the
 same channel with its posts and slots intact.
 
+**TikTok cannot be accepted until the app exists and TikTok has approved
+it — nothing here has been run against the real network.** The provider is
+covered by `Http::fake()` tests only (`tests/Unit/Social/TikTok*Test.php`,
+`tests/Feature/Integrations/ExclusiveAccountTest.php`), and the TikTok
+developer app had not been created when it was built. Once there is a
+Sandbox app with a public `https` redirect URI (README), accept it by hand:
+
+1. Connect the channel from a test account. Untick "post content" on TikTok's
+   consent screen: the connection must be refused. Then connect properly.
+2. Connect the same TikTok account in a second organization: it must be
+   refused with a message that names no workspace. Disconnect it in the
+   first one and try again: it must now connect.
+3. In the editor, the privacy list must be fetched from the account and
+   start empty ("Choose…"); with `TIKTOK_AUDITED=false` it must offer only
+   "Only me". Interactions and the disclosure start off, and the two brand
+   boxes appear only while the disclosure is on. Scheduling without the
+   confirmation ticked must be refused.
+4. Publish a small MP4 (a few MB) and one larger than 64 MB, "Now". It must
+   appear on the account (private), and EasyPost must show it published with
+   no link. **Time the large one**: the 256 MB cap in
+   `TikTokProvider::capabilities()` is a placeholder, and the upload plus the
+   status wait must stay inside the 90 s publish job.
+5. Make the account public and publish with `TIKTOK_AUDITED=false`: the post
+   must fail with a message saying the TikTok account has to be private.
+6. Check by hand what the docs contradict or leave open (research file
+   `docs/research/tiktok-content-posting-api.md`, "Open questions"): the real
+   access-token lifetime (2 h or 24 h) and whether the refresh token's window
+   slides, whether TikTok accepts the authorize request exactly as built,
+   the largest chunk it takes, and whether a scheduler passes TikTok's audit.
+7. TikTok's guidelines require its own declaration text with links to its
+   Music Usage Confirmation and Branded Content Policy next to the consent
+   box. The box here carries generic wording and no links (the declaration
+   has no field for a link), so it must be reworked before the audit.
+
 **Instagram and Threads cannot be accepted on this stack at all — do not
 attempt them here.** Both publish by handing the Graph API a URL
 (`MediaDto::$publicUrl`) it fetches for itself; neither ever receives an
@@ -550,6 +584,17 @@ pass should exercise them by hand.
   one thing that proves the whole loop closes — an occurrence publishing
   and creating the next one, twice in a row, unattended — is §10a.
 
+- **TikTok publishing, end to end.** Every TikTok test runs on `Http::fake()`:
+  nothing proves TikTok accepts the authorize request, the init body, the
+  chunked `PUT` or the `Content-Range` headers as built, and the response
+  shapes come from TikTok's documentation as relayed by a summarising fetch
+  tool, not from real traffic. Because a post counts as published once TikTok
+  has accepted the video (ADR 0005), a video TikTok rejects afterwards is
+  shown as published and no suite can show that it was not; a failed status
+  check after the upload is deliberately swallowed for the same reason.
+  The sign-in refusal message ("leave publishing ticked") never reaches the
+  customer: the connect endpoint answers every refused sign-in with one
+  fixed sentence and logs the reason.
 - **Feedback attachments on real object storage.** Pest runs on
   `Storage::fake('media')`, with the signed link stubbed through
   `buildTemporaryUrlsUsing`. Nothing proves a private object is really written

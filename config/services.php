@@ -82,6 +82,37 @@ return [
         'video_poll_delay_seconds' => (int) env('LINKEDIN_VIDEO_POLL_DELAY_SECONDS', 3),
     ],
 
+    'tiktok' => [
+        // TikTok calls the app's id a `client_key`; it is not `client_id`.
+        'client_key' => env('TIKTOK_CLIENT_KEY'),
+        'client_secret' => env('TIKTOK_CLIENT_SECRET'),
+        /*
+         * Whether TikTok has audited this app's Content Posting API access.
+         * Until it has, TikTok accepts only private posts (privacy
+         * `SELF_ONLY`) from private accounts, so the editor offers nothing
+         * else (GLOSSARY: «Приватный режим сети»). Flip it only after TikTok
+         * confirms the audit — a wrong `true` just turns every post into a
+         * refusal at publish time.
+         */
+        'audited' => (bool) env('TIKTOK_AUDITED', false),
+        /*
+         * The upload and the wait for TikTok's verdict happen inside the
+         * 90s Horizon publish timeout, so chunks × upload time plus
+         * attempts × delay must stay well inside it. Chunks are 5-64 MB
+         * for TikTok; the last one absorbs the remainder.
+         */
+        'chunk_size_bytes' => (int) env('TIKTOK_CHUNK_SIZE_BYTES', 10_000_000),
+        'status_poll_max_attempts' => (int) env('TIKTOK_STATUS_POLL_MAX_ATTEMPTS', 12),
+        'status_poll_delay_seconds' => (int) env('TIKTOK_STATUS_POLL_DELAY_SECONDS', 5),
+        /*
+         * How long after post() began the wait for TikTok's verdict may
+         * continue. Under the 90s Horizon publish timeout on purpose: a job
+         * killed at the timeout is run again, and a second run would start a
+         * second upload of a video TikTok already has.
+         */
+        'publish_budget_seconds' => (int) env('TIKTOK_PUBLISH_BUDGET_SECONDS', 75),
+    ],
+
     'reddit' => [
         'client_id' => env('REDDIT_CLIENT_ID'),
         'client_secret' => env('REDDIT_CLIENT_SECRET'),

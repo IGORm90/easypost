@@ -21,6 +21,7 @@ use App\Services\Integrations\ProviderAvailability;
 use App\Social\Contracts\DeclaresAuthFields;
 use App\Social\Contracts\DeclaresPostSettings;
 use App\Social\Contracts\DeclaresUpdatableSettings;
+use App\Social\Contracts\ExclusiveAccount;
 use App\Social\Contracts\ManualTokenAuth;
 use App\Social\Contracts\RequiresChannelSelection;
 use App\Social\Contracts\SocialProviderInterface;
@@ -298,6 +299,15 @@ class IntegrationController extends Controller
         // them. Nothing below this branch runs for such a provider.
         if ($providerInstance instanceof RequiresChannelSelection) {
             return $this->selectionRequired($providerInstance, $organization, $auth);
+        }
+
+        // A network whose account only one organization may hold (its
+        // token is tied to the account, so a second sign-in would
+        // invalidate the first organization's). Refused BEFORE anything is
+        // written, and without saying who holds it.
+        if ($providerInstance instanceof ExclusiveAccount
+            && $this->integrations->isHeldByAnotherOrganization($organization, $providerInstance->identifier(), $auth->internalId)) {
+            return response()->json(['message' => 'This account is already connected to another workspace. Disconnect it there first, or connect a different account.'], Response::HTTP_CONFLICT);
         }
 
         $integration = $this->integrations->connect($organization, $providerInstance->identifier(), $auth);

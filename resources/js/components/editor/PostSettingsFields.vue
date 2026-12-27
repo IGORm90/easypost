@@ -45,6 +45,37 @@ const values = reactive<Record<string, string>>({});
 
 const selectFields = computed(() => props.fields.filter((field) => field.type === 'select' && field.option));
 
+/**
+ * A switch's answer lives in `modelValue` as a real boolean and nowhere
+ * else. It is kept out of `values` on purpose: `values` holds strings and
+ * is spread over `modelValue` on every commit, so a switch in it would be
+ * overwritten with '' by the next keystroke in any text field.
+ */
+function isOn(key: string): boolean {
+    return props.modelValue[key] === true;
+}
+
+/** A switch that hangs off another is shown only while that one is on. */
+function isVisible(field: ProviderPostSettingField): boolean {
+    return field.type !== 'toggle' || !field.dependsOn || isOn(field.dependsOn);
+}
+
+function onToggle(field: ProviderPostSettingField, on: boolean): void {
+    const next: Record<string, unknown> = { ...props.modelValue, ...values, [field.key]: on };
+
+    // Switching a parent off switches what hangs off it back off: a tick left in a box
+    // the customer can no longer see would still label the post.
+    if (!on) {
+        for (const dependent of props.fields) {
+            if (dependent.type === 'toggle' && dependent.dependsOn === field.key) {
+                next[dependent.key] = false;
+            }
+        }
+    }
+
+    emit('update:modelValue', next);
+}
+
 function valueOf(key: string): string {
     const current = props.modelValue[key];
 
@@ -122,7 +153,9 @@ watch(
         }
 
         for (const field of props.fields) {
-            values[field.key] = valueOf(field.key);
+            if (field.type !== 'toggle') {
+                values[field.key] = valueOf(field.key);
+            }
         }
 
         for (const field of selectFields.value) {
@@ -137,8 +170,23 @@ watch(
     <div v-if="fields.length > 0" data-testid="post-settings" class="flex flex-col gap-3">
         <p class="text-xs text-muted">{{ t('editor.postSettings.intro') }}</p>
 
-        <div v-for="field in fields" :key="field.key" class="flex flex-col gap-1">
-            <template v-if="field.type === 'select'">
+        <div v-for="field in fields.filter(isVisible)" :key="field.key" class="flex flex-col gap-1">
+            <div v-if="field.type === 'toggle'" class="flex items-start gap-2" :class="field.dependsOn ? 'ml-6' : ''">
+                <input
+                    :id="`post-setting-${field.key}`"
+                    type="checkbox"
+                    :data-field="field.key"
+                    :checked="isOn(field.key)"
+                    :aria-required="field.required ? 'true' : undefined"
+                    class="mt-0.5 h-4 w-4 shrink-0 rounded border-border-strong"
+                    @change="onToggle(field, ($event.target as HTMLInputElement).checked)"
+                />
+                <label :for="`post-setting-${field.key}`" class="text-sm text-text">
+                    {{ fieldLabel(field) }}
+                </label>
+            </div>
+
+            <template v-else-if="field.type === 'select'">
                 <label :for="`post-setting-${field.key}`" class="text-sm font-medium text-text">
                     {{ fieldLabel(field) }}
                 </label>
