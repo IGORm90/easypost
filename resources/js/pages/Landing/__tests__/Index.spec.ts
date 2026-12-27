@@ -162,3 +162,11 @@ it('hands the chosen language to the app in every link that leaves the page', as
     expect(w.get('[data-test="hero-cta"]').attributes('href')).toBe('/register?lang=en');
     expect(w.get('[data-test="final-cta"]').attributes('href')).toBe('/register?lang=en');
 });
+
+it('links the footer to the terms and the privacy policy, carrying the chosen language', () => {
+    const w = mountLanding();
+    const hrefs = w.findAll('footer a').map((a) => a.attributes('href'));
+
+    expect(hrefs).toContain('/terms?lang=ru');
+    expect(hrefs).toContain('/privacy?lang=ru');
+});

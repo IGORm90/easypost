@@ -21,6 +21,8 @@ import AdminFeedback from './pages/Admin/Feedback.vue';
 import Feedback from './pages/Feedback/Index.vue';
 import IntegrationsCallback from './pages/Integrations/Callback.vue';
 import SharedPost from './pages/Public/SharedPost.vue';
+import Terms from './pages/Legal/Terms.vue';
+import Privacy from './pages/Legal/Privacy.vue';
 import CreateWorkspace from './pages/Workspaces/Create.vue';
 import Workspaces from './pages/Workspaces/Index.vue';
 import { useAuthStore } from './stores/auth';
@@ -40,6 +42,11 @@ const router = createRouter({
         // it only redirects away routes with `guestOnly`, which this
         // route deliberately does not set.
         { path: '/share/:token', name: 'shared-post', component: SharedPost, meta: { requiresAuth: false } },
+        // Public legal documents. Platform app reviews and the sign-up form link
+        // to these, so like the share page they need no session — and a signed-in
+        // member reading them must not be bounced away either (no `guestOnly`).
+        { path: '/terms', name: 'terms', component: Terms, meta: { requiresAuth: false } },
+        { path: '/privacy', name: 'privacy', component: Privacy, meta: { requiresAuth: false } },
         // The public landing page owns the root. Neither `requiresAuth`
         // nor `guestOnly`: a signed-out visitor must not be bounced to
         // /login from the front door, and a signed-in member opening the

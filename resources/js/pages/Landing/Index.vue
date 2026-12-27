@@ -347,8 +347,12 @@ const PRIMARY_LINK =
         </main>
 
         <footer class="border-t border-nav-border bg-nav text-[13px] text-nav-muted">
-            <div :class="CONTAINER" class="py-7">
-                {{ t('landing.footer.copyright', { year }) }}
+            <div :class="CONTAINER" class="flex flex-wrap items-center justify-between gap-x-6 gap-y-2 py-7">
+                <span>{{ t('landing.footer.copyright', { year }) }}</span>
+                <nav class="flex gap-5" :aria-label="t('landing.footer.legal')">
+                    <a data-test="footer-terms" :href="toApp('/terms')" class="hover:text-on-nav focus-visible:underline">{{ t('landing.footer.terms') }}</a>
+                    <a data-test="footer-privacy" :href="toApp('/privacy')" class="hover:text-on-nav focus-visible:underline">{{ t('landing.footer.privacy') }}</a>
+                </nav>
             </div>
         </footer>
     </div>

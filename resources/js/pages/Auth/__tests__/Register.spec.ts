@@ -97,3 +97,12 @@ it('registers the account in the time zone the browser reports', async () => {
 
     expect(post).toHaveBeenCalledWith('/auth/register', expect.objectContaining({ timezone: 'Asia/Tbilisi' }));
 });
+
+it('tells the person registering which terms and privacy policy apply', async () => {
+    const wrapper = mountRegister();
+    await flushPromises();
+
+    const links = wrapper.findAllComponents({ name: 'RouterLink' }).map((l) => l.props('to'));
+
+    expect(links).toEqual(expect.arrayContaining([{ name: 'terms' }, { name: 'privacy' }]));
+});

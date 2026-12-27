@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { onMounted, reactive, ref } from 'vue';
-import { useI18n } from 'vue-i18n';
-import { useRouter } from 'vue-router';
+import { I18nT, useI18n } from 'vue-i18n';
+import { useRouter, RouterLink } from 'vue-router';
 import { isAxiosError } from 'axios';
 import AuthLayout from '../../layouts/AuthLayout.vue';
 import Input from '../../components/ui/Input.vue';
@@ -89,6 +89,15 @@ function goToLogin(): void {
             />
 
             <Button type="submit" variant="primary" class="mt-1 w-full py-3 text-[15px]" :loading="loading">{{ t('auth.register.submit') }}</Button>
+
+            <I18nT keypath="auth.register.consent" tag="p" scope="global" class="text-xs leading-relaxed text-muted">
+                <template #terms>
+                    <RouterLink :to="{ name: 'terms' }" class="text-primary underline underline-offset-2">{{ t('auth.register.consentTerms') }}</RouterLink>
+                </template>
+                <template #privacy>
+                    <RouterLink :to="{ name: 'privacy' }" class="text-primary underline underline-offset-2">{{ t('auth.register.consentPrivacy') }}</RouterLink>
+                </template>
+            </I18nT>
         </form>
 
     </AuthLayout>
