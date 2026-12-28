@@ -73,15 +73,3 @@ it('rolls the language back and says so when saving the profile fails', async ()
     expect((wrapper.get('select').element as HTMLSelectElement).value).toBe('ru');
     expect(wrapper.get('[role="alert"]').text()).toBe('Не удалось сохранить язык. Попробуйте ещё раз.');
 });
-
-it('only switches the screen when told not to persist, even for a signed-in user', async () => {
-    signIn('ru');
-    const wrapper = mount(LanguageSwitcher, { props: { persist: false } });
-
-    await wrapper.get('select').setValue('en');
-    await flushPromises();
-
-    expect(i18n.global.locale.value).toBe('en');
-    expect(localStorage.getItem('easypost.locale')).toBe('en');
-    expect(put).not.toHaveBeenCalled();
-});

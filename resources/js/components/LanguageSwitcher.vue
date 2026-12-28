@@ -5,9 +5,7 @@ import { api } from '../api/client';
 import { LOCALE_NAMES, SUPPORTED_LOCALES, setLocale, type SupportedLocale } from '../i18n';
 import { useAuthStore } from '../stores/auth';
 
-// `persist` is off on the landing page: it is served from its own host, which
-// has no session, so a profile save from there could only fail.
-const props = withDefaults(defineProps<{ tone?: 'default' | 'nav'; persist?: boolean }>(), { tone: 'default', persist: true });
+withDefaults(defineProps<{ tone?: 'default' | 'nav' }>(), { tone: 'default' });
 
 const { t, locale } = useI18n();
 const auth = useAuthStore();
@@ -27,7 +25,7 @@ async function change(event: Event): Promise<void> {
     failed.value = false;
     setLocale(next);
 
-    if (!props.persist || auth.user === null) {
+    if (auth.user === null) {
         return;
     }
 
